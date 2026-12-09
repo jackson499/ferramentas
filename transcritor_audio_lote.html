@@ -1,1111 +1,937 @@
 <!DOCTYPE html>
 <html lang="pt-BR">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>AudioScribe AI — Transcrição em Lote & Exportação Pro</title>
-    <!-- Tailwind CSS -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <script>
-        tailwind.config = {
-            darkMode: 'class',
-            theme: {
-                extend: {
-                    fontFamily: {
-                        sans: ['Inter', 'sans-serif'],
-                    }
-                }
-            }
-        }
-    </script>
-    <!-- Font Awesome para ícones -->
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
-    <!-- Google Fonts: Inter -->
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
-    <!-- SheetJS (XLSX) para exportação Excel -->
-    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-    <!-- Docx.js para exportação Word (.docx) real -->
-    <script src="https://cdn.jsdelivr.net/npm/docx@8.2.2/build/index.umd.js"></script>
-    <!-- FileSaver.js para download de arquivos -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Transcritor de Áudio em Lote - Ferramentas Jackson</title>
+<style>
+  :root {
+    --bg:#101418; --panel:#1a2129; --panel2:#212a34; --line:#2e3a47;
+    --txt:#e8edf2; --mut:#8b9aa8; --acc:#35c4a2; --acc2:#2aa489;
+    --warn:#e0b350; --err:#e06464; --wa:#25d366;
+  }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body {
+    background:var(--bg); color:var(--txt);
+    font-family:"Segoe UI", system-ui, sans-serif;
+    min-height:100vh; display:flex; flex-direction:column;
+  }
+  .navbar {
+    display:flex; background:#0b0e12;
+    border-bottom:2px solid var(--line);
+    position:sticky; top:0; z-index:100;
+  }
+  .navbar a {
+    flex:1; text-decoration:none; color:var(--mut);
+    padding:14px 20px; font-size:.92rem; font-weight:600;
+    text-align:center; transition:all .15s;
+  }
+  .navbar a:hover { color:var(--txt); background:var(--panel); }
+  .navbar .icon { margin-right:8px; }
 
-    <style>
-        body {
-            font-family: 'Inter', sans-serif;
-            -webkit-font-smoothing: antialiased;
-        }
-        .drop-zone-active {
-            border-color: #6366f1 !important;
-            background-color: rgba(99, 102, 241, 0.06) !important;
-            transform: scale(1.005);
-        }
-        /* Custom scrollbar */
-        ::-webkit-scrollbar {
-            width: 6px;
-            height: 6px;
-        }
-        ::-webkit-scrollbar-track {
-            background: transparent;
-        }
-        ::-webkit-scrollbar-thumb {
-            background: #cbd5e1;
-            border-radius: 999px;
-        }
-        .dark ::-webkit-scrollbar-thumb {
-            background: #334155;
-        }
-        @keyframes pulse-glow {
-            0%, 100% { box-shadow: 0 0 0 0 rgba(99, 102, 241, 0.25); }
-            50% { box-shadow: 0 0 0 6px rgba(99, 102, 241, 0); }
-        }
-        .processing-card {
-            animation: pulse-glow 2s infinite;
-        }
-        /* Equalizador animado durante transcrição */
-        @keyframes eq-bar {
-            0%, 100% { height: 4px; }
-            50% { height: 14px; }
-        }
-        .eq-1 { animation: eq-bar 0.7s ease-in-out infinite; }
-        .eq-2 { animation: eq-bar 0.5s ease-in-out infinite 0.15s; }
-        .eq-3 { animation: eq-bar 0.8s ease-in-out infinite 0.3s; }
-    </style>
+  .content { padding:32px 16px; display:flex; justify-content:center; flex:1; }
+  .app { width:100%; max-width:860px; }
+  h1 { font-size:1.5rem; font-weight:600; letter-spacing:.02em; }
+  h1 span { color:var(--acc); }
+  .sub { color:var(--mut); font-size:.85rem; margin:6px 0 24px; line-height:1.5; }
+
+  /* Painel de configurações */
+  .panel {
+    background:var(--panel); border:1px solid var(--line); border-radius:12px;
+    padding:16px; margin-bottom:16px;
+  }
+  .grid-opts { display:grid; gap:14px; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); align-items:end; }
+  .field { display:flex; flex-direction:column; gap:6px; }
+  .field.wide { grid-column:1 / -1; }
+  .field label { font-size:.72rem; text-transform:uppercase; letter-spacing:.08em; color:var(--mut); }
+  select, input[type="password"] {
+    background:var(--panel2); color:var(--txt); border:1px solid var(--line);
+    border-radius:8px; padding:9px 12px; font-size:.9rem; width:100%;
+    font-family:inherit;
+  }
+  select:focus, input:focus { outline:none; border-color:var(--acc); }
+  .key-row { display:flex; gap:8px; }
+  .key-row input { flex:1; }
+  .hint { color:var(--mut); font-size:.75rem; line-height:1.5; margin-top:8px; }
+  .hint a { color:var(--acc); }
+
+  .notice {
+    background:rgba(224,179,80,.1); border:1px solid rgba(224,179,80,.4); color:var(--warn);
+    border-radius:10px; padding:12px 14px; font-size:.84rem; margin-bottom:16px; line-height:1.5;
+  }
+  .notice[hidden] { display:none; }
+
+  /* Botões */
+  .btn {
+    border:1px solid var(--line); background:var(--panel2); color:var(--txt);
+    border-radius:8px; padding:9px 16px; font-size:.86rem; font-weight:600;
+    cursor:pointer; transition:background .15s, border-color .15s; white-space:nowrap;
+    font-family:inherit;
+  }
+  .btn:hover { background:#2a3541; }
+  .btn:disabled { opacity:.4; cursor:not-allowed; }
+  .btn.primary { background:var(--acc); border-color:var(--acc); color:#06231c; }
+  .btn.primary:hover { background:var(--acc2); }
+  .btn.ghost { background:none; color:var(--acc); border-color:var(--acc); }
+  .btn.ghost:hover { background:var(--acc); color:#06231c; }
+  .btn.warn { background:#b98a2c; border-color:#b98a2c; color:#fff; }
+  .btn.warn:hover { background:#a27722; }
+  .btn.danger { background:none; border-color:transparent; color:var(--mut); }
+  .btn.danger:hover { color:var(--err); }
+  .btn.csv { background:#1f6b56; border-color:#1f6b56; color:#fff; }
+  .btn.csv:hover { background:#18574a; }
+
+  /* Zona de arrastar */
+  .drop {
+    border:2px dashed var(--line); border-radius:12px;
+    background:var(--panel); padding:38px 20px; text-align:center;
+    cursor:pointer; transition:border-color .15s, background .15s;
+    margin-bottom:16px;
+  }
+  .drop:hover, .drop.over { border-color:var(--acc); background:var(--panel2); }
+  .drop strong { display:block; font-size:1.05rem; margin-bottom:6px; }
+  .drop p { color:var(--mut); font-size:.9rem; }
+  .formats { margin-top:14px; display:flex; flex-wrap:wrap; gap:6px; justify-content:center; }
+  .formats span {
+    font-size:.7rem; color:var(--mut); background:#0b0e12;
+    border:1px solid var(--line); border-radius:5px; padding:2px 7px;
+  }
+
+  /* Painel do lote */
+  #batch { display:none; }
+  #batch.show { display:block; }
+  .stats { display:grid; grid-template-columns:repeat(4, 1fr); gap:10px; margin-bottom:14px; }
+  .stat {
+    background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 14px;
+  }
+  .stat small { display:block; color:var(--mut); font-size:.7rem; text-transform:uppercase; letter-spacing:.07em; }
+  .stat b { font-size:1.2rem; }
+  .stat.acc b { color:var(--acc); }
+  .stat.ok b { color:#5fd49b; }
+  .stat.warn b { color:var(--warn); }
+
+  .bar-wrap {
+    background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin-bottom:14px;
+  }
+  .bar-head { display:flex; justify-content:space-between; font-size:.78rem; color:var(--mut); margin-bottom:8px; }
+  .bar { background:#0b0e12; border-radius:6px; height:8px; overflow:hidden; }
+  .bar div { background:var(--acc); height:100%; width:0%; transition:width .3s; }
+
+  .actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:16px; }
+  .actions .spacer { flex:1; }
+  .actions select { width:auto; min-width:190px; padding:8px 10px; font-size:.82rem; }
+
+  /* Lista de arquivos */
+  .list { display:flex; flex-direction:column; gap:12px; }
+  .empty {
+    text-align:center; color:var(--mut); font-size:.85rem; padding:30px 16px;
+    border:1px dashed var(--line); border-radius:12px;
+  }
+  .item {
+    background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px 16px;
+  }
+  .item.processing { border-color:var(--warn); }
+  .item.completed { border-color:rgba(53,196,162,.45); }
+  .item.error { border-color:rgba(224,100,100,.5); }
+  .item-head { display:flex; align-items:center; gap:12px; }
+  .item-head input[type="checkbox"] { accent-color:var(--acc); width:16px; height:16px; flex-shrink:0; cursor:pointer; }
+  .item-name { flex:1; min-width:0; }
+  .item-name b { display:block; font-size:.92rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .item-name small { color:var(--mut); font-size:.75rem; }
+  .status { font-size:.76rem; font-weight:600; white-space:nowrap; padding:4px 10px; border-radius:999px; border:1px solid var(--line); color:var(--mut); }
+  .status.processing { color:var(--warn); border-color:rgba(224,179,80,.4); }
+  .status.completed { color:var(--acc); border-color:rgba(53,196,162,.4); }
+  .status.error { color:var(--err); border-color:rgba(224,100,100,.4); }
+  .item-head .rm { background:none; border:none; color:var(--mut); cursor:pointer; font-size:1rem; padding:4px; }
+  .item-head .rm:hover { color:var(--err); }
+  audio { width:100%; margin-top:12px; height:36px; }
+  .result { margin-top:12px; display:flex; flex-direction:column; gap:8px; }
+  .result-tools { display:flex; flex-wrap:wrap; gap:6px; justify-content:flex-end; }
+  .result-tools .btn { padding:5px 11px; font-size:.76rem; }
+  textarea {
+    width:100%; min-height:110px; resize:vertical;
+    background:#0b0e12; color:var(--txt); border:1px solid var(--line); border-radius:8px;
+    padding:10px 12px; font-size:.88rem; line-height:1.55; font-family:inherit;
+  }
+  textarea:focus { outline:none; border-color:var(--acc); }
+  .err-msg {
+    margin-top:12px; font-size:.8rem; color:var(--err); background:rgba(224,100,100,.08);
+    border:1px solid rgba(224,100,100,.3); border-radius:8px; padding:8px 12px; line-height:1.45;
+  }
+
+  /* Rodapé */
+  footer { text-align:center; color:var(--mut); font-size:.75rem; padding:20px; border-top:1px solid var(--line); margin-top:24px; }
+  footer .fbtn { display:inline-flex; align-items:center; gap:7px; background:var(--wa); color:#06210f; text-decoration:none; font-weight:700; font-size:.8rem; padding:9px 16px; border-radius:999px; margin-bottom:10px; }
+  footer b { color:var(--acc); }
+
+  /* Notificações */
+  #toasts { position:fixed; bottom:20px; right:20px; display:flex; flex-direction:column; gap:8px; z-index:200; pointer-events:none; max-width:360px; }
+  .toast {
+    background:#0b0e12; border:1px solid var(--line); border-left:3px solid var(--mut);
+    color:var(--txt); padding:10px 14px; border-radius:8px; font-size:.84rem;
+    box-shadow:0 6px 20px rgba(0,0,0,.4); transition:opacity .3s;
+  }
+  .toast.success { border-left-color:var(--acc); }
+  .toast.warning { border-left-color:var(--warn); }
+  .toast.error { border-left-color:var(--err); }
+
+  @media (max-width:640px) {
+    .stats { grid-template-columns:repeat(2, 1fr); }
+    .item-head { flex-wrap:wrap; }
+    .status { order:3; }
+    .actions .spacer { display:none; }
+  }
+</style>
 </head>
-<body class="bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 min-h-screen flex flex-col transition-colors duration-200 selection:bg-indigo-500 selection:text-white">
+<body>
+<nav class="navbar">
+  <a href="index.html"><span class="icon">🏠</span>Voltar ao Início</a>
+</nav>
 
-    <!-- Notificação Toast Flutuante -->
-    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2.5 pointer-events-none max-w-sm w-full px-4 sm:px-0"></div>
+<div class="content">
+  <div class="app">
+    <h1>Transcritor de Áudio <span>em Lote</span></h1>
+    <p class="sub">Transcreve vários áudios de uma vez com o Gemini e exporta em CSV, Excel ou Word. <b>Atenção:</b> o áudio é enviado para a API do Google para ser transcrito; a chave fica salva somente neste navegador.</p>
 
-    <!-- Cabeçalho Glassmorphism -->
-    <header class="bg-white/80 dark:bg-slate-900/80 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 sticky top-0 z-30">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-            <div class="flex items-center gap-3.5">
-                <div class="bg-gradient-to-br from-indigo-600 to-violet-600 text-white w-10 h-10 rounded-xl shadow-md shadow-indigo-500/20 flex items-center justify-center">
-                    <i class="fa-solid fa-wave-square text-lg"></i>
-                </div>
-                <div>
-                    <div class="flex items-center gap-2">
-                        <h1 class="font-bold text-lg sm:text-xl tracking-tight text-slate-900 dark:text-white leading-none">AudioScribe</h1>
-                        <span class="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-200/60 dark:border-indigo-500/20">PRO AI</span>
-                    </div>
-                    <p class="text-xs text-slate-500 dark:text-slate-400 hidden sm:block mt-0.5">Estúdio de Transcrição em Lote & Exportação</p>
-                </div>
-            </div>
-
-            <div class="flex items-center gap-2">
-                <!-- Toggle Tema Claro / Escuro -->
-                <button onclick="toggleTheme()" id="btn-theme" class="w-10 h-10 rounded-xl text-slate-500 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all flex items-center justify-center" title="Alternar tema claro/escuro">
-                    <i class="fa-solid fa-moon dark:hidden text-base"></i>
-                    <i class="fa-solid fa-sun hidden dark:inline text-base text-amber-400"></i>
-                </button>
-
-                <button onclick="toggleSettingsModal()" class="px-3.5 py-2 text-slate-600 dark:text-slate-300 hover:text-indigo-600 dark:hover:text-indigo-400 bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200/70 dark:hover:bg-slate-800 rounded-xl transition-all flex items-center gap-2 text-sm font-medium border border-slate-200/60 dark:border-slate-700/60" title="Configurações da API">
-                    <i class="fa-solid fa-sliders"></i>
-                    <span class="hidden sm:inline">Configurações</span>
-                </button>
-            </div>
-        </div>
-    </header>
-
-    <!-- Conteúdo Principal -->
-    <main class="flex-grow max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
-
-        <!-- Hero / Área de Upload & Parâmetros -->
-        <section class="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200/80 dark:border-slate-800 overflow-hidden transition-all">
-            <div class="p-5 sm:p-7">
-                <div id="drop-zone" class="group relative border-2 border-dashed border-slate-300 dark:border-slate-700 rounded-2xl p-7 sm:p-10 text-center cursor-pointer hover:border-indigo-500 dark:hover:border-indigo-500 hover:bg-indigo-50/30 dark:hover:bg-indigo-500/5 transition-all duration-200 flex flex-col items-center justify-center">
-                    <input type="file" id="file-input" multiple accept="audio/*,video/mp4,video/webm,video/ogg,.mp3,.wav,.ogg,.m4a,.aac,.flac,.wma,.opus,.amr,.aiff,.webm" class="hidden">
-                    
-                    <div class="w-14 h-14 bg-gradient-to-br from-indigo-50 to-violet-50 dark:from-indigo-500/15 dark:to-violet-500/15 text-indigo-600 dark:text-indigo-400 rounded-2xl flex items-center justify-center mb-4 border border-indigo-100 dark:border-indigo-500/20 group-hover:scale-105 transition-transform">
-                        <i class="fa-solid fa-cloud-arrow-up text-2xl"></i>
-                    </div>
-                    
-                    <h2 class="text-base sm:text-lg font-bold text-slate-900 dark:text-white mb-1">
-                        Arraste seus áudios para iniciar a transcrição automática
-                    </h2>
-                    <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-lg mx-auto mb-5">
-                        Adicione dezenas de arquivos de uma só vez. O processamento em lote começa imediatamente.
-                    </p>
-                    
-                    <div class="flex flex-wrap items-center justify-center gap-3">
-                        <button type="button" onclick="document.getElementById('file-input').click()" class="bg-gradient-to-r from-indigo-600 to-violet-600 hover:from-indigo-700 hover:to-violet-700 text-white font-semibold text-sm px-6 py-3 rounded-xl shadow-md shadow-indigo-500/20 transition-all active:scale-95 flex items-center gap-2">
-                            <i class="fa-solid fa-folder-plus"></i>
-                            Selecionar Arquivos em Lote
-                        </button>
-                    </div>
-
-                    <!-- Badges de Formatos Suportados -->
-                    <div class="mt-5 flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-medium text-slate-400 dark:text-slate-500">
-                        <span class="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">MP3</span>
-                        <span class="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">WAV</span>
-                        <span class="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">OGG</span>
-                        <span class="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">M4A</span>
-                        <span class="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">AAC</span>
-                        <span class="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">FLAC</span>
-                        <span class="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">OPUS</span>
-                        <span class="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">WEBM / WMA</span>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Barra Inferior de Parâmetros & Controles da Fila -->
-            <div class="bg-slate-50/70 dark:bg-slate-800/40 px-5 sm:px-7 py-4 border-t border-slate-200/80 dark:border-slate-800 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-4 items-end">
-                <div class="lg:col-span-4">
-                    <label class="flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-                        <i class="fa-solid fa-language text-indigo-500"></i> Idioma Principal
-                    </label>
-                    <select id="lang-select" class="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm rounded-xl px-3.5 py-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-shadow">
-                        <option value="Detectar automaticamente (preferência Português)">Auto-detectar (Padrão PT-BR)</option>
-                        <option value="Português do Brasil">Português (Brasil)</option>
-                        <option value="Inglês">Inglês (English)</option>
-                        <option value="Espanhol">Espanhol (Español)</option>
-                        <option value="Francês">Francês (Français)</option>
-                        <option value="Alemão">Alemão (Deutsch)</option>
-                    </select>
-                </div>
-
-                <div class="lg:col-span-4">
-                    <label class="flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1.5">
-                        <i class="fa-solid fa-wand-magic-sparkles text-indigo-500"></i> Estilo da Transcrição
-                    </label>
-                    <select id="format-style-select" class="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 text-sm rounded-xl px-3.5 py-2.5 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-shadow">
-                        <option value="verbatim">Transcrição Completa e Limpa</option>
-                        <option value="speakers">Identificar Locutores (Locutor 1, 2...)</option>
-                        <option value="timestamps">Com Marcações de Tempo [MM:SS]</option>
-                        <option value="summary">Resumo Executivo + Tópicos</option>
-                    </select>
-                </div>
-
-                <div class="sm:col-span-2 lg:col-span-4 flex items-center gap-2">
-                    <button id="btn-toggle-pause" onclick="togglePauseProcessing()" disabled class="w-full bg-amber-500 hover:bg-amber-600 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-600 disabled:cursor-not-allowed text-white font-semibold text-sm px-4 py-2.5 rounded-xl shadow-sm transition-all flex items-center justify-center gap-2">
-                        <i class="fa-solid fa-pause"></i>
-                        <span>Pausar Lote</span>
-                    </button>
-                    <button id="btn-retry-errors" onclick="retryAllErrors()" class="hidden bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-sm px-4 py-2.5 rounded-xl shadow-sm transition-all flex items-center justify-center gap-2 whitespace-nowrap" title="Reprocessar arquivos com erro">
-                        <i class="fa-solid fa-rotate-right"></i>
-                        <span>Reprocessar (<span id="error-count">0</span>)</span>
-                    </button>
-                </div>
-            </div>
-        </section>
-
-        <!-- Painel de Progresso, Métricas & Exportação em Lote -->
-        <section id="batch-controls" class="hidden space-y-4">
-            <!-- Mini Cards de Métricas do Lote -->
-            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-3.5 flex items-center gap-3">
-                    <div class="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center">
-                        <i class="fa-solid fa-layer-group text-sm"></i>
-                    </div>
-                    <div>
-                        <p class="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Total no Lote</p>
-                        <p id="stat-total" class="text-lg font-bold text-slate-900 dark:text-white leading-tight">0</p>
-                    </div>
-                </div>
-                <div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-3.5 flex items-center gap-3">
-                    <div class="w-9 h-9 rounded-xl bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
-                        <i class="fa-solid fa-bolt text-sm"></i>
-                    </div>
-                    <div>
-                        <p class="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Em Andamento</p>
-                        <p id="stat-processing" class="text-lg font-bold text-indigo-600 dark:text-indigo-400 leading-tight">0</p>
-                    </div>
-                </div>
-                <div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-3.5 flex items-center gap-3">
-                    <div class="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-                        <i class="fa-solid fa-circle-check text-sm"></i>
-                    </div>
-                    <div>
-                        <p class="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Concluídos</p>
-                        <p id="stat-completed" class="text-lg font-bold text-emerald-600 dark:text-emerald-400 leading-tight">0</p>
-                    </div>
-                </div>
-                <div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-3.5 flex items-center gap-3">
-                    <div class="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center">
-                        <i class="fa-solid fa-hourglass-half text-sm"></i>
-                    </div>
-                    <div>
-                        <p class="text-[11px] font-medium text-slate-400 uppercase tracking-wider">Na Fila</p>
-                        <p id="stat-pending" class="text-lg font-bold text-slate-700 dark:text-slate-300 leading-tight">0</p>
-                    </div>
-                </div>
-            </div>
-
-            <!-- Barra Principal de Progresso e Exportação -->
-            <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-sm border border-slate-200/80 dark:border-slate-800 p-4 sm:p-5 flex flex-col xl:flex-row items-center justify-between gap-4">
-                <!-- Barra de Progresso + Selecionar Todos -->
-                <div class="w-full xl:w-5/12 space-y-2.5">
-                    <div class="flex items-center justify-between text-xs sm:text-sm">
-                        <label class="inline-flex items-center gap-2 cursor-pointer font-medium text-slate-600 dark:text-slate-300 select-none">
-                            <input type="checkbox" id="select-all-checkbox" checked onchange="toggleSelectAll(this.checked)" class="w-4 h-4 text-indigo-600 bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-600 rounded focus:ring-indigo-500 cursor-pointer">
-                            <span>Selecionar todos</span>
-                        </label>
-                        <div class="flex items-center gap-2">
-                            <span id="progress-text" class="text-slate-500 dark:text-slate-400 font-medium">0 de 0</span>
-                            <span id="progress-percent" class="text-indigo-600 dark:text-indigo-400 font-bold bg-indigo-50 dark:bg-indigo-500/15 px-2 py-0.5 rounded-md text-xs">0%</span>
-                        </div>
-                    </div>
-                    <div class="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-2 overflow-hidden">
-                        <div id="progress-bar" class="bg-gradient-to-r from-indigo-600 to-emerald-500 h-2 rounded-full transition-all duration-300" style="width: 0%"></div>
-                    </div>
-                </div>
-
-                <!-- Botões de Exportação em Lote -->
-                <div class="w-full xl:w-auto flex flex-wrap items-center justify-start sm:justify-end gap-2">
-                    <!-- Seletor de Delimitador CSV -->
-                    <div class="flex items-center bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2" title="Separador de colunas para o arquivo CSV">
-                        <label for="csv-delimiter" class="text-xs font-medium text-slate-500 dark:text-slate-400 mr-1.5">CSV:</label>
-                        <select id="csv-delimiter" class="bg-transparent text-xs font-bold text-slate-700 dark:text-slate-200 focus:outline-none cursor-pointer">
-                            <option value=";" class="dark:bg-slate-900">Ponto e vírgula ( ; )</option>
-                            <option value="," class="dark:bg-slate-900">Vírgula ( , )</option>
-                        </select>
-                    </div>
-
-                    <!-- Botão Destacado: Baixar CSV (Lote) -->
-                    <button onclick="exportAll('csv')" id="btn-export-csv" disabled class="bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-600 disabled:cursor-not-allowed text-white font-semibold px-4 py-2 rounded-xl text-sm shadow-sm shadow-emerald-600/20 transition-all flex items-center gap-2">
-                        <i class="fa-solid fa-file-csv text-base"></i>
-                        <span>Baixar CSV (Lote)</span>
-                    </button>
-
-                    <button onclick="exportAll('xlsx')" id="btn-export-xlsx" disabled class="bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-40 text-slate-700 dark:text-slate-200 font-semibold px-3.5 py-2 rounded-xl text-sm transition-colors flex items-center gap-2 border border-slate-200/60 dark:border-slate-700/60">
-                        <i class="fa-solid fa-file-excel text-emerald-600 dark:text-emerald-400 text-base"></i>
-                        <span>Excel</span>
-                    </button>
-
-                    <button onclick="exportAll('docx')" id="btn-export-docx" disabled class="bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 disabled:opacity-40 text-slate-700 dark:text-slate-200 font-semibold px-3.5 py-2 rounded-xl text-sm transition-colors flex items-center gap-2 border border-slate-200/60 dark:border-slate-700/60">
-                        <i class="fa-solid fa-file-word text-indigo-600 dark:text-indigo-400 text-base"></i>
-                        <span>Word</span>
-                    </button>
-
-                    <div class="h-6 w-px bg-slate-200 dark:bg-slate-700 mx-0.5 hidden sm:block"></div>
-
-                    <button onclick="clearAllFiles()" class="text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 font-medium px-3 py-2 rounded-xl text-sm transition-colors flex items-center gap-1.5" title="Limpar toda a lista">
-                        <i class="fa-solid fa-trash-can"></i>
-                        <span class="hidden sm:inline">Limpar</span>
-                    </button>
-                </div>
-            </div>
-        </section>
-
-        <!-- Lista de Arquivos / Fila de Transcrição -->
-        <section id="files-list" class="space-y-4">
-            <!-- Estado Vazio Ilustrado -->
-            <div id="empty-state" class="bg-white/60 dark:bg-slate-900/40 border border-dashed border-slate-200 dark:border-slate-800 rounded-2xl text-center py-14 px-4">
-                <div class="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center mx-auto mb-3">
-                    <i class="fa-solid fa-headphones-simple text-xl"></i>
-                </div>
-                <h3 class="text-sm font-semibold text-slate-700 dark:text-slate-300">Sua fila de transcrição está vazia</h3>
-                <p class="text-slate-400 dark:text-slate-500 text-xs mt-1 max-w-sm mx-auto">
-                    Selecione ou arraste seus áudios acima. Eles serão processados automaticamente e ficarão prontos para download em CSV, Excel ou Word.
-                </p>
-            </div>
-        </section>
-
-    </main>
-
-    <!-- Modal de Configurações -->
-    <div id="settings-modal" class="fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4">
-        <div class="bg-white dark:bg-slate-900 rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 dark:border-slate-800 space-y-5">
-            <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3.5">
-                <h3 class="font-bold text-base text-slate-900 dark:text-white flex items-center gap-2">
-                    <i class="fa-solid fa-sliders text-indigo-600 dark:text-indigo-400"></i>
-                    Configurações Avançadas
-                </h3>
-                <button onclick="toggleSettingsModal()" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 rounded-lg">
-                    <i class="fa-solid fa-xmark text-lg"></i>
-                </button>
-            </div>
-            
-            <div class="space-y-4">
-                <p class="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                    O aplicativo utiliza o modelo multimodal <strong>Gemini Flash</strong>. Caso execute este arquivo fora do ambiente integrado, insira sua chave da API do Google AI Studio abaixo.
-                </p>
-                <div>
-                    <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Chave de API Gemini (Opcional)</label>
-                    <input type="password" id="custom-api-key" placeholder="AIzaSy..." class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                </div>
-                <div>
-                    <label class="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Velocidade do Lote (Arquivos Simultâneos)</label>
-                    <select id="concurrency-select" class="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500">
-                        <option value="1">1 arquivo por vez (Sequencial)</option>
-                        <option value="2">2 arquivos simultâneos</option>
-                        <option value="3" selected>3 arquivos simultâneos (Recomendado)</option>
-                        <option value="5">5 arquivos simultâneos (Máxima Velocidade)</option>
-                    </select>
-                </div>
-            </div>
-
-            <div class="pt-3.5 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-2">
-                <button onclick="toggleSettingsModal()" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
-                    Cancelar
-                </button>
-                <button onclick="saveSettings()" class="bg-indigo-600 hover:bg-indigo-700 text-white font-semibold px-5 py-2 rounded-xl text-sm shadow-sm transition-colors">
-                    Salvar Preferências
-                </button>
-            </div>
-        </div>
+    <div id="notice" class="notice" hidden>
+      Falta a chave da API Gemini. Cole a sua no campo abaixo e clique em <b>Salvar</b> para iniciar a transcrição.
     </div>
 
-    <!-- Rodapé -->
-    <footer class="bg-white dark:bg-slate-900 border-t border-slate-200/80 dark:border-slate-800 py-4 mt-auto">
-        <div class="max-w-7xl mx-auto px-4 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-400 dark:text-slate-500">
-            <span>AudioScribe AI Pro &bull; Transcrição Inteligente em Lote</span>
-            <span>Suporte completo a CSV, Excel (.xlsx) e Word (.docx)</span>
+    <div class="panel">
+      <div class="grid-opts">
+        <div class="field wide">
+          <label for="api-key">Chave da API Gemini</label>
+          <div class="key-row">
+            <input type="password" id="api-key" placeholder="AIzaSy..." autocomplete="off">
+            <button class="btn" id="btn-toggle-key" type="button" title="Mostrar ou ocultar a chave">Mostrar</button>
+            <button class="btn primary" id="btn-save-key" type="button">Salvar</button>
+          </div>
+          <div class="hint">Gere a sua chave em <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>.</div>
         </div>
-    </footer>
-
-    <!-- Lógica JavaScript -->
-    <script>
-        // Estado Global da Aplicação
-        const state = {
-            files: [], // { id, file, name, size, type, duration, status, selected, language, styleLabel, transcript, errorMsg, objectUrl }
-            activeWorkers: 0,
-            isPaused: false,
-            customApiKey: localStorage.getItem('gemini_custom_api_key') || '',
-            concurrency: parseInt(localStorage.getItem('gemini_concurrency') || '3', 10)
-        };
-
-        // Inicialização
-        document.addEventListener('DOMContentLoaded', () => {
-            initTheme();
-            document.getElementById('custom-api-key').value = state.customApiKey;
-            document.getElementById('concurrency-select').value = state.concurrency.toString();
-            setupDragAndDrop();
-        });
-
-        // Gerenciamento de Tema Claro / Escuro
-        function initTheme() {
-            const savedTheme = localStorage.getItem('audioscribe_theme');
-            if (savedTheme === 'dark' || (!savedTheme && window.matchMedia('(prefers-color-scheme: dark)').matches)) {
-                document.documentElement.classList.add('dark');
-            }
-        }
-
-        function toggleTheme() {
-            const isDark = document.documentElement.classList.toggle('dark');
-            localStorage.setItem('audioscribe_theme', isDark ? 'dark' : 'light');
-        }
-        // Configura arrastar e soltar + seleção de arquivos
-        function setupDragAndDrop() {
-            const dropZone = document.getElementById('drop-zone');
-            const fileInput = document.getElementById('file-input');
-
-            ['dragenter', 'dragover'].forEach(evt => dropZone.addEventListener(evt, e => {
-                e.preventDefault();
-                e.stopPropagation();
-                dropZone.classList.add('drop-zone-active');
-            }));
-
-            ['dragleave', 'dragend'].forEach(evt => dropZone.addEventListener(evt, e => {
-                e.preventDefault();
-                dropZone.classList.remove('drop-zone-active');
-            }));
-
-            dropZone.addEventListener('drop', e => {
-                e.preventDefault();
-                e.stopPropagation();
-                dropZone.classList.remove('drop-zone-active');
-                if (e.dataTransfer && e.dataTransfer.files.length > 0) {
-                    handleFiles(e.dataTransfer.files);
-                }
-            });
-
-            fileInput.addEventListener('change', e => {
-                if (e.target.files && e.target.files.length > 0) {
-                    handleFiles(e.target.files);
-                    fileInput.value = ''; // Permite selecionar o mesmo arquivo novamente
-                }
-            });
-        }
-
-        // Processa os arquivos adicionados em lote e inicia automaticamente
-        function handleFiles(fileList) {
-            const filesArray = Array.from(fileList);
-            let addedCount = 0;
-
-            filesArray.forEach(file => {
-                const isAudioOrMedia = file.type.startsWith('audio/') ||
-                    file.type.startsWith('video/') ||
-                    /\.(mp3|wav|ogg|m4a|aac|flac|wma|opus|amr|aiff|webm|mp4)$/i.test(file.name);
-
-                if (!isAudioOrMedia) {
-                    showToast(`Formato não suportado ignorado: ${file.name}`, 'warning');
-                    return;
-                }
-
-                const id = 'audio_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
-                const langSelectEl = document.getElementById('lang-select');
-                const styleSelectEl = document.getElementById('format-style-select');
-                const audioObj = {
-                    id,
-                    file,
-                    name: file.name,
-                    size: formatBytes(file.size),
-                    type: resolveMimeType(file),
-                    duration: 'Calculando...',
-                    status: 'pending',
-                    selected: true,
-                    language: langSelectEl.options[langSelectEl.selectedIndex].text,
-                    styleLabel: styleSelectEl.options[styleSelectEl.selectedIndex].text,
-                    transcript: '',
-                    errorMsg: '',
-                    objectUrl: URL.createObjectURL(file)
-                };
-
-                state.files.push(audioObj);
-                extractAudioDuration(audioObj);
-                addedCount++;
-            });
-
-            if (addedCount > 0) {
-                renderFilesList();
-                updateGlobalControls();
-                state.isPaused = false;
-                startBatchQueue();
-                showToast(`${addedCount} arquivo(s) adicionado(s). Transcrição em lote iniciada!`, 'info');
-            }
-        }
-
-        // Extrai a duração do áudio usando elemento HTML5 Audio
-        function extractAudioDuration(audioObj) {
-            const tempAudio = new Audio();
-            tempAudio.preload = 'metadata';
-            tempAudio.src = audioObj.objectUrl;
-            tempAudio.onloadedmetadata = () => {
-                if (isFinite(tempAudio.duration)) {
-                    audioObj.duration = formatDuration(tempAudio.duration);
-                } else {
-                    audioObj.duration = 'Desconhecida';
-                }
-                const metaEl = document.getElementById(`meta-${audioObj.id}`);
-                if (metaEl) {
-                    metaEl.textContent = `${audioObj.size} • ${audioObj.duration} • ${audioObj.type.split('/')[1]?.toUpperCase() || 'AUDIO'}`;
-                }
-            };
-            tempAudio.onerror = () => {
-                audioObj.duration = 'Áudio';
-            };
-        }
-
-        // Inicia os workers simultâneos para processar a fila
-        function startBatchQueue() {
-            if (state.isPaused) return;
-            while (state.activeWorkers < state.concurrency) {
-                const nextPending = state.files.find(f => f.status === 'pending');
-                if (!nextPending) break;
-                processQueueWorker();
-            }
-        }
-
-        // Worker assíncrono que processa itens pendentes um após o outro
-        async function processQueueWorker() {
-            if (state.isPaused) return;
-            const item = state.files.find(f => f.status === 'pending');
-            if (!item) return;
-
-            state.activeWorkers++;
-            item.status = 'processing';
-            renderSingleCard(item);
-            updateGlobalControls();
-
-            try {
-                await transcribeAudioItem(item);
-            } finally {
-                state.activeWorkers--;
-                updateGlobalControls();
-                if (!state.isPaused) {
-                    processQueueWorker();
-                }
-            }
-        }
-
-        // Transcreve um item individual usando a API Gemini
-        async function transcribeAudioItem(item) {
-            try {
-                const base64Data = await fileToBase64(item.file);
-                const langSelectEl = document.getElementById('lang-select');
-                const styleSelectEl = document.getElementById('format-style-select');
-                const language = langSelectEl.value;
-                const formatStyle = styleSelectEl.value;
-                item.language = langSelectEl.options[langSelectEl.selectedIndex].text;
-                item.styleLabel = styleSelectEl.options[styleSelectEl.selectedIndex].text;
-
-                let styleInstruction = "Transcreva o áudio com máxima precisão, pontuação adequada e parágrafos bem organizados. Retorne APENAS o texto transcrito, sem comentários introdutórios ou conclusivos.";
-                if (formatStyle === 'speakers') {
-                    styleInstruction = "Transcreva o áudio identificando os diferentes locutores (ex: Locutor 1:, Locutor 2:). Retorne APENAS a transcrição formatada, sem introduções.";
-                } else if (formatStyle === 'timestamps') {
-                    styleInstruction = "Transcreva o áudio inserindo marcações de tempo [MM:SS] no início de cada trecho ou mudança de assunto. Retorne APENAS a transcrição.";
-                } else if (formatStyle === 'summary') {
-                    styleInstruction = "Forneça um resumo executivo estruturado em tópicos principais do que é falado neste áudio.";
-                }
-
-                const prompt = `Idioma alvo: ${language}.\nInstrução: ${styleInstruction}`;
-                const apiKey = state.customApiKey.trim() || "";
-                const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
-
-                const payload = {
-                    contents: [{
-                        parts: [
-                            { text: prompt },
-                            {
-                                inlineData: {
-                                    mimeType: item.type,
-                                    data: base64Data
-                                }
-                            }
-                        ]
-                    }]
-                };
-
-                const response = await fetch(url, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify(payload)
-                });
-
-                if (!response.ok) {
-                    const errData = await response.json().catch(() => ({}));
-                    throw new Error(errData.error?.message || `Erro HTTP ${response.status} ao comunicar com a API.`);
-                }
-
-                const data = await response.json();
-                const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-
-                if (!text) {
-                    throw new Error("A API não retornou texto transcrito para este áudio.");
-                }
-
-                item.transcript = text.trim();
-                item.status = 'completed';
-                item.errorMsg = '';
-            } catch (err) {
-                console.error("Erro na transcrição:", err);
-                item.status = 'error';
-                item.errorMsg = err.message || 'Falha desconhecida ao processar o áudio.';
-            }
-
-            renderSingleCard(item);
-        }
-
-        // Pausa ou retoma o processamento em lote
-        function togglePauseProcessing() {
-            state.isPaused = !state.isPaused;
-            updateGlobalControls();
-            if (!state.isPaused) {
-                startBatchQueue();
-                showToast('Processamento em lote retomado.', 'info');
-            } else {
-                showToast('Fila pausada. Os arquivos já em andamento serão finalizados.', 'warning');
-            }
-        }
-
-        // Reprocessa todos os itens com erro
-        function retryAllErrors() {
-            let count = 0;
-            state.files.forEach(f => {
-                if (f.status === 'error') {
-                    f.status = 'pending';
-                    f.errorMsg = '';
-                    renderSingleCard(f);
-                    count++;
-                }
-            });
-            if (count > 0) {
-                state.isPaused = false;
-                updateGlobalControls();
-                startBatchQueue();
-                showToast(`Reprocessando ${count} arquivo(s) com erro...`, 'info');
-            }
-        }
-
-        // Transcreve novamente um item específico
-        function transcribeSingleById(id) {
-            const item = state.files.find(f => f.id === id);
-            if (!item) return;
-            item.status = 'pending';
-            item.errorMsg = '';
-            renderSingleCard(item);
-            state.isPaused = false;
-            updateGlobalControls();
-            startBatchQueue();
-        }
-
-        // Renderiza toda a lista de arquivos
-        function renderFilesList() {
-            const listEl = document.getElementById('files-list');
-            const batchControls = document.getElementById('batch-controls');
-
-            if (state.files.length === 0) {
-                batchControls.classList.add('hidden');
-                listEl.innerHTML = `
-                    <div id="empty-state" class="bg-white/60 dark:bg-slate-900/40 border border-dashed border-slate-200 dark:border-slate-800 rounded-2xl text-center py-14 px-4">
-                        <div class="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-400 flex items-center justify-center mx-auto mb-3">
-                            <i class="fa-solid fa-headphones-simple text-xl"></i>
-                        </div>
-                        <h3 class="text-sm font-semibold text-slate-700 dark:text-slate-300">Sua fila de transcrição está vazia</h3>
-                        <p class="text-slate-400 dark:text-slate-500 text-xs mt-1 max-w-sm mx-auto">
-                            Selecione ou arraste seus áudios acima. Eles serão processados automaticamente e ficarão prontos para download em CSV, Excel ou Word.
-                        </p>
-                    </div>
-                `;
-                return;
-            }
-
-            batchControls.classList.remove('hidden');
-            listEl.innerHTML = '';
-            state.files.forEach(item => {
-                listEl.appendChild(createCardElement(item));
-            });
-        }
-
-        // Atualiza apenas um card específico na DOM
-        function renderSingleCard(item) {
-            const existing = document.getElementById(`card-${item.id}`);
-            const newCard = createCardElement(item);
-            if (existing) {
-                existing.replaceWith(newCard);
-            } else {
-                renderFilesList();
-            }
-        }
-
-        // Cria o elemento HTML de um card de áudio
-        function createCardElement(item) {
-            const div = document.createElement('div');
-            div.id = `card-${item.id}`;
-            div.className = `bg-white dark:bg-slate-900 rounded-2xl border p-4 sm:p-5 shadow-sm transition-all ${
-                item.status === 'processing' ? 'border-indigo-400 dark:border-indigo-500 processing-card' :
-                item.status === 'completed' ? 'border-emerald-200/90 dark:border-emerald-500/30' :
-                item.status === 'error' ? 'border-rose-200 dark:border-rose-500/40' : 'border-slate-200/80 dark:border-slate-800'
-            }`;
-
-            let statusBadge = '';
-            if (item.status === 'pending') {
-                statusBadge = `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300"><i class="fa-regular fa-clock"></i> Na fila</span>`;
-            } else if (item.status === 'processing') {
-                statusBadge = `
-                    <span class="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-indigo-50 dark:bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-200/60 dark:border-indigo-500/20">
-                        <span class="flex items-end gap-0.5 h-3.5">
-                            <span class="w-0.5 bg-indigo-600 dark:bg-indigo-400 rounded-full eq-1"></span>
-                            <span class="w-0.5 bg-indigo-600 dark:bg-indigo-400 rounded-full eq-2"></span>
-                            <span class="w-0.5 bg-indigo-600 dark:bg-indigo-400 rounded-full eq-3"></span>
-                        </span>
-                        Transcrevendo...
-                    </span>`;
-            } else if (item.status === 'completed') {
-                statusBadge = `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-500/20"><i class="fa-solid fa-check"></i> Concluído</span>`;
-            } else if (item.status === 'error') {
-                statusBadge = `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-200/60 dark:border-rose-500/20"><i class="fa-solid fa-triangle-exclamation"></i> Erro</span>`;
-            }
-
-            div.innerHTML = `
-                <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3.5 border-b border-slate-100 dark:border-slate-800">
-                    <div class="flex items-start sm:items-center gap-3 overflow-hidden">
-                        <input type="checkbox" ${item.selected ? 'checked' : ''} onchange="toggleFileSelection('${item.id}', this.checked)" title="Incluir este arquivo na exportação em lote" class="w-4 h-4 text-indigo-600 bg-slate-100 dark:bg-slate-800 border-slate-300 dark:border-slate-600 rounded focus:ring-indigo-500 cursor-pointer flex-shrink-0 mt-1 sm:mt-0">
-                        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-slate-100 to-slate-200/70 dark:from-slate-800 dark:to-slate-800/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center flex-shrink-0 border border-slate-200/60 dark:border-slate-700/60">
-                            <i class="fa-solid fa-file-audio text-lg"></i>
-                        </div>
-                        <div class="min-w-0">
-                            <h3 class="font-semibold text-slate-900 dark:text-white text-sm sm:text-base truncate" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</h3>
-                            <p id="meta-${item.id}" class="text-xs text-slate-400 dark:text-slate-500 mt-0.5">${item.size} • ${item.duration} • ${item.type.split('/')[1]?.toUpperCase() || 'AUDIO'}</p>
-                        </div>
-                    </div>
-
-                    <div class="flex flex-wrap items-center gap-2 self-end md:self-center">
-                        ${statusBadge}
-                        
-                        ${item.status === 'error' ? `
-                            <button onclick="transcribeSingleById('${item.id}')" class="text-xs bg-indigo-50 dark:bg-indigo-500/15 hover:bg-indigo-100 dark:hover:bg-indigo-500/25 text-indigo-600 dark:text-indigo-400 font-semibold px-3 py-1.5 rounded-xl transition-colors flex items-center gap-1" title="Tentar transcrever novamente">
-                                <i class="fa-solid fa-rotate-right"></i> Tentar Novamente
-                            </button>
-                        ` : ''}
-
-                        <button onclick="removeFile('${item.id}')" class="text-slate-400 hover:text-rose-500 p-1.5 rounded-xl hover:bg-rose-50 dark:hover:bg-rose-500/10 transition-colors" title="Remover arquivo">
-                            <i class="fa-solid fa-xmark"></i>
-                        </button>
-                    </div>
-                </div>
-
-                <!-- Player de Áudio Nativo -->
-                <div class="my-3.5">
-                    <audio controls src="${item.objectUrl}" class="w-full h-9 rounded-xl"></audio>
-                </div>
-
-                <!-- Área de Resultado / Edição -->
-                ${item.status === 'completed' ? `
-                    <div class="mt-3.5 space-y-2.5">
-                        <div class="flex flex-wrap items-center justify-between gap-2">
-                            <label class="text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase tracking-wider flex items-center gap-1.5">
-                                <i class="fa-solid fa-align-left text-indigo-500"></i> Transcrição (Editável)
-                            </label>
-                            <div class="flex items-center gap-1.5">
-                                <button onclick="copyTranscript('${item.id}')" class="text-xs bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-medium px-2.5 py-1.5 rounded-lg transition-colors flex items-center gap-1.5">
-                                    <i class="fa-regular fa-copy"></i> Copiar
-                                </button>
-                                <button onclick="exportSingle('${item.id}', 'csv')" class="text-xs bg-emerald-50 dark:bg-emerald-500/15 hover:bg-emerald-100 dark:hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-400 px-2.5 py-1.5 rounded-lg transition-colors font-semibold">
-                                    CSV
-                                </button>
-                                <button onclick="exportSingle('${item.id}', 'xlsx')" class="text-xs bg-green-50 dark:bg-green-500/15 hover:bg-green-100 dark:hover:bg-green-500/25 text-green-700 dark:text-green-400 px-2.5 py-1.5 rounded-lg transition-colors font-semibold">
-                                    Excel
-                                </button>
-                                <button onclick="exportSingle('${item.id}', 'docx')" class="text-xs bg-indigo-50 dark:bg-indigo-500/15 hover:bg-indigo-100 dark:hover:bg-indigo-500/25 text-indigo-700 dark:text-indigo-400 px-2.5 py-1.5 rounded-lg transition-colors font-semibold">
-                                    Word
-                                </button>
-                            </div>
-                        </div>
-                        <textarea 
-                            oninput="updateTranscriptText('${item.id}', this.value)" 
-                            rows="4" 
-                            class="w-full bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 text-sm text-slate-800 dark:text-slate-200 focus:bg-white dark:focus:bg-slate-950 focus:outline-none focus:ring-2 focus:ring-indigo-500 transition-all leading-relaxed"
-                        >${escapeHtml(item.transcript)}</textarea>
-                    </div>
-                ` : ''}
-
-                ${item.status === 'error' ? `
-                    <div class="mt-2 bg-rose-50 dark:bg-rose-500/10 border border-rose-200/70 dark:border-rose-500/20 text-rose-700 dark:text-rose-400 text-xs p-3 rounded-xl flex items-center gap-2">
-                        <i class="fa-solid fa-circle-exclamation text-sm"></i>
-                        <span>${escapeHtml(item.errorMsg)}</span>
-                    </div>
-                ` : ''}
-            `;
-
-            return div;
-        }
-
-        // Atualiza contadores e botões globais
-        function updateGlobalControls() {
-            const total = state.files.length;
-            const completed = state.files.filter(f => f.status === 'completed').length;
-            const pending = state.files.filter(f => f.status === 'pending').length;
-            const processing = state.files.filter(f => f.status === 'processing').length;
-            const errors = state.files.filter(f => f.status === 'error').length;
-
-            // Atualiza cards de métricas
-            document.getElementById('stat-total').textContent = total;
-            document.getElementById('stat-processing').textContent = processing;
-            document.getElementById('stat-completed').textContent = completed;
-            document.getElementById('stat-pending').textContent = pending;
-
-            // Sincroniza checkbox Selecionar Todos
-            const selectAllCb = document.getElementById('select-all-checkbox');
-            if (selectAllCb && total > 0) {
-                selectAllCb.checked = state.files.every(f => f.selected);
-            }
-
-            const btnPause = document.getElementById('btn-toggle-pause');
-            const hasWork = pending > 0 || processing > 0;
-            btnPause.disabled = !hasWork;
-
-            if (state.isPaused) {
-                btnPause.className = "w-full bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-600 disabled:cursor-not-allowed text-white font-semibold text-sm px-4 py-2.5 rounded-xl shadow-sm transition-all flex items-center justify-center gap-2";
-                btnPause.innerHTML = `<i class="fa-solid fa-play"></i> <span>Retomar Lote (${pending})</span>`;
-            } else {
-                btnPause.className = "w-full bg-amber-500 hover:bg-amber-600 disabled:bg-slate-200 dark:disabled:bg-slate-800 disabled:text-slate-400 dark:disabled:text-slate-600 disabled:cursor-not-allowed text-white font-semibold text-sm px-4 py-2.5 rounded-xl shadow-sm transition-all flex items-center justify-center gap-2";
-                btnPause.innerHTML = processing > 0 
-                    ? `<i class="fa-solid fa-pause"></i> <span>Pausar Lote (${processing} ativos / ${pending} na fila)</span>`
-                    : `<i class="fa-solid fa-pause"></i> <span>Pausar Lote</span>`;
-            }
-
-            const btnRetry = document.getElementById('btn-retry-errors');
-            if (errors > 0) {
-                btnRetry.classList.remove('hidden');
-                document.getElementById('error-count').textContent = errors;
-            } else {
-                btnRetry.classList.add('hidden');
-            }
-
-            // Progresso
-            const percent = total > 0 ? Math.round((completed / total) * 100) : 0;
-            document.getElementById('progress-text').textContent = `${completed} de ${total} concluídos`;
-            document.getElementById('progress-percent').textContent = `${percent}%`;
-            document.getElementById('progress-bar').style.width = `${percent}%`;
-
-            // Botões de exportação
-            const selectedCompleted = state.files.filter(f => f.status === 'completed' && f.selected).length;
-            const hasCompleted = completed > 0;
-            const btnCsv = document.getElementById('btn-export-csv');
-            btnCsv.disabled = !hasCompleted;
-            btnCsv.querySelector('span').textContent = selectedCompleted > 0 && selectedCompleted < completed
-                ? `Baixar CSV (${selectedCompleted} selec.)`
-                : `Baixar CSV (Lote${completed > 0 ? ': ' + completed : ''})`;
-            document.getElementById('btn-export-xlsx').disabled = !hasCompleted;
-            document.getElementById('btn-export-docx').disabled = !hasCompleted;
-        }
-
-        function toggleSelectAll(isChecked) {
-            state.files.forEach(f => { f.selected = isChecked; });
-            renderFilesList();
-            updateGlobalControls();
-        }
-
-        function toggleFileSelection(id, isChecked) {
-            const item = state.files.find(f => f.id === id);
-            if (item) {
-                item.selected = isChecked;
-                updateGlobalControls();
-            }
-        }
-
-        // Ações Individuais
-        function updateTranscriptText(id, value) {
-            const item = state.files.find(f => f.id === id);
-            if (item) item.transcript = value;
-        }
-
-        function removeFile(id) {
-            const idx = state.files.findIndex(f => f.id === id);
-            if (idx !== -1) {
-                URL.revokeObjectURL(state.files[idx].objectUrl);
-                state.files.splice(idx, 1);
-                renderFilesList();
-                updateGlobalControls();
-            }
-        }
-
-        function clearAllFiles() {
-            state.files.forEach(f => URL.revokeObjectURL(f.objectUrl));
-            state.files = [];
-            state.isPaused = false;
-            renderFilesList();
-            updateGlobalControls();
-            showToast('Lista limpa.', 'info');
-        }
-
-        function copyTranscript(id) {
-            const item = state.files.find(f => f.id === id);
-            if (!item || !item.transcript) return;
-            const textarea = document.createElement('textarea');
-            textarea.value = item.transcript;
-            document.body.appendChild(textarea);
-            textarea.select();
-            document.execCommand('copy');
-            document.body.removeChild(textarea);
-            showToast('Texto copiado para a área de transferência!', 'success');
-        }
-
-        // Exportação Individual e em Lote
-        function exportSingle(id, format) {
-            const item = state.files.find(f => f.id === id);
-            if (!item || item.status !== 'completed') return;
-            const baseName = item.name.replace(/\.[^/.]+$/, '');
-            generateExport([item], format, baseName);
-        }
-
-        function exportAll(format) {
-            const completedItems = state.files.filter(f => f.status === 'completed');
-            if (completedItems.length === 0) {
-                showToast('Nenhuma transcrição concluída para exportar.', 'warning');
-                return;
-            }
-            const selectedItems = completedItems.filter(f => f.selected);
-            const itemsToExport = selectedItems.length > 0 ? selectedItems : completedItems;
-            const dateStr = new Date().toISOString().slice(0, 10);
-            generateExport(itemsToExport, format, `transcricoes_lote_${dateStr}`);
-        }
-
-        async function generateExport(items, format, baseFileName) {
-            try {
-                if (format === 'csv') {
-                    exportToCSV(items, `${baseFileName}.csv`);
-                } else if (format === 'xlsx') {
-                    exportToExcel(items, `${baseFileName}.xlsx`);
-                } else if (format === 'docx') {
-                    await exportToWord(items, `${baseFileName}.docx`);
-                }
-                showToast(`Arquivo ${format.toUpperCase()} gerado com sucesso!`, 'success');
-            } catch (err) {
-                console.error(err);
-                showToast(`Erro ao exportar ${format.toUpperCase()}: ${err.message}`, 'error');
-            }
-        }
-
-        // 1. Exportar CSV (com BOM UTF-8 para acentuação perfeita no Excel e delimitador configurável)
-        function exportToCSV(items, fileName) {
-            const delimiter = document.getElementById('csv-delimiter')?.value || ';';
-            const statusLabels = {
-                pending: 'Aguardando',
-                processing: 'Processando',
-                completed: 'Concluído',
-                error: 'Erro'
-            };
-            const headers = ['Arquivo', 'Status', 'Duração', 'Idioma', 'Estilo', 'Transcrição'];
-            const escapeCsvCell = (val) => `"${String(val ?? '').replace(/"/g, '""')}"`;
-
-            const rows = items.map(item => [
-                escapeCsvCell(item.name),
-                escapeCsvCell(statusLabels[item.status] || item.status),
-                escapeCsvCell(item.duration),
-                escapeCsvCell(item.language || 'Auto-detectar'),
-                escapeCsvCell(item.styleLabel || 'Transcrição Completa'),
-                escapeCsvCell(item.transcript)
-            ]);
-
-            const csvContent = "\uFEFF" + [headers.map(escapeCsvCell).join(delimiter), ...rows.map(r => r.join(delimiter))].join('\r\n');
-            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-            saveAs(blob, fileName);
-        }
-
-        // 2. Exportar Excel (.xlsx) via SheetJS
-        function exportToExcel(items, fileName) {
-            const data = items.map(item => ({
-                'Arquivo': item.name,
-                'Status': item.status === 'completed' ? 'Concluído' : item.status,
-                'Duração': item.duration,
-                'Idioma': item.language || 'Auto-detectar',
-                'Estilo': item.styleLabel || 'Transcrição Completa',
-                'Transcrição': item.transcript
-            }));
-
-            const worksheet = XLSX.utils.json_to_sheet(data);
-            
-            // Ajuste de largura das colunas
-            worksheet['!cols'] = [
-                { wch: 30 }, // Arquivo
-                { wch: 14 }, // Status
-                { wch: 12 }, // Duração
-                { wch: 22 }, // Idioma
-                { wch: 26 }, // Estilo
-                { wch: 80 }  // Transcrição
-            ];
-
-            const workbook = XLSX.utils.book_new();
-            XLSX.utils.book_append_sheet(workbook, worksheet, 'Transcrições');
-            XLSX.writeFile(workbook, fileName);
-        }
-
-        // 3. Exportar Word (.docx) via docx.js
-        async function exportToWord(items, fileName) {
-            const { Document, Packer, Paragraph, TextRun, HeadingLevel } = window.docx;
-            const children = [
-                new Paragraph({
-                    text: "Relatório de Transcrições de Áudio",
-                    heading: HeadingLevel.TITLE,
-                    spacing: { after: 300 }
-                })
-            ];
-
-            items.forEach((item, index) => {
-                children.push(
-                    new Paragraph({
-                        text: `${index + 1}. ${item.name}`,
-                        heading: HeadingLevel.HEADING_2,
-                        spacing: { before: 240, after: 100 }
-                    }),
-                    new Paragraph({
-                        children: [
-                            new TextRun({ text: `Duração: ${item.duration} | Idioma: ${item.language || 'Auto-detectar'} | Estilo: ${item.styleLabel || 'Padrão'}`, italics: true, color: "64748B", size: 20 })
-                        ],
-                        spacing: { after: 160 }
-                    })
-                );
-
-                const paragraphs = item.transcript.split(/\r?\n/);
-                paragraphs.forEach(line => {
-                    children.push(
-                        new Paragraph({
-                            text: line,
-                            spacing: { after: 120 }
-                        })
-                    );
-                });
-            });
-
-            const doc = new Document({
-                sections: [{ properties: {}, children }]
-            });
-
-            const blob = await Packer.toBlob(doc);
-            saveAs(blob, fileName);
-        }
-
-        // Modais e Configurações
-        function toggleSettingsModal() {
-            const modal = document.getElementById('settings-modal');
-            modal.classList.toggle('hidden');
-        }
-
-        function saveSettings() {
-            const keyInput = document.getElementById('custom-api-key').value.trim();
-            const concSelect = parseInt(document.getElementById('concurrency-select').value, 10);
-            state.customApiKey = keyInput;
-            state.concurrency = concSelect;
-            localStorage.setItem('gemini_custom_api_key', keyInput);
-            localStorage.setItem('gemini_concurrency', concSelect.toString());
-            toggleSettingsModal();
-            showToast('Preferências salvas!', 'success');
-            if (!state.isPaused) startBatchQueue();
-        }
-
-        // Utilitários
-        function fileToBase64(file) {
-            return new Promise((resolve, reject) => {
-                const reader = new FileReader();
-                reader.onload = () => {
-                    const result = reader.result;
-                    const base64 = result.split(',')[1];
-                    resolve(base64);
-                };
-                reader.onerror = error => reject(error);
-                reader.readAsDataURL(file);
-            });
-        }
-
-        function resolveMimeType(file) {
-            if (file.type && file.type !== '') return file.type;
-            const ext = file.name.split('.').pop()?.toLowerCase();
-            const map = {
-                mp3: 'audio/mp3',
-                wav: 'audio/wav',
-                ogg: 'audio/ogg',
-                m4a: 'audio/mp4',
-                aac: 'audio/aac',
-                flac: 'audio/flac',
-                webm: 'audio/webm',
-                opus: 'audio/ogg',
-                wma: 'audio/x-ms-wma',
-                amr: 'audio/amr',
-                aiff: 'audio/aiff'
-            };
-            return map[ext] || 'audio/mp3';
-        }
-
-        function formatBytes(bytes) {
-            if (bytes === 0) return '0 Bytes';
-            const k = 1024;
-            const sizes = ['Bytes', 'KB', 'MB', 'GB'];
-            const i = Math.floor(Math.log(bytes) / Math.log(k));
-            return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
-        }
-
-        function formatDuration(seconds) {
-            const mins = Math.floor(seconds / 60);
-            const secs = Math.floor(seconds % 60);
-            return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
-        }
-
-        function escapeHtml(text) {
-            if (!text) return '';
-            const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' };
-            return String(text).replace(/[&<>"']/g, m => map[m]);
-        }
-
-        function showToast(message, type = 'info') {
-            const container = document.getElementById('toast-container');
-            const toast = document.createElement('div');
-            const colors = {
-                info: 'bg-slate-800 text-white',
-                success: 'bg-emerald-600 text-white',
-                warning: 'bg-amber-500 text-white',
-                error: 'bg-red-600 text-white'
-            };
-            toast.className = `${colors[type] || colors.info} px-4 py-3 rounded-xl shadow-lg text-sm font-medium flex items-center gap-2 pointer-events-auto transition-all duration-300`;
-            toast.textContent = message;
-            container.appendChild(toast);
-            setTimeout(() => {
-                toast.style.opacity = '0';
-                setTimeout(() => toast.remove(), 300);
-            }, 3500);
-        }
-    </script>
+        <div class="field">
+          <label for="lang-select">Idioma principal</label>
+          <select id="lang-select">
+            <option value="Detectar automaticamente (preferência Português)">Auto-detectar (padrão PT-BR)</option>
+            <option value="Português do Brasil">Português (Brasil)</option>
+            <option value="Inglês">Inglês</option>
+            <option value="Espanhol">Espanhol</option>
+            <option value="Francês">Francês</option>
+            <option value="Alemão">Alemão</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="format-style-select">Estilo da transcrição</label>
+          <select id="format-style-select">
+            <option value="verbatim">Transcrição completa e limpa</option>
+            <option value="speakers">Identificar locutores (Locutor 1, 2...)</option>
+            <option value="timestamps">Com marcações de tempo [MM:SS]</option>
+            <option value="summary">Resumo executivo + tópicos</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="concurrency-select">Arquivos simultâneos</label>
+          <select id="concurrency-select">
+            <option value="1">1 (sequencial)</option>
+            <option value="2">2</option>
+            <option value="3" selected>3 (recomendado)</option>
+            <option value="5">5 (máxima velocidade)</option>
+          </select>
+        </div>
+      </div>
+    </div>
+
+    <div class="drop" id="drop">
+      <strong>Arraste os áudios aqui</strong>
+      <p>ou clique em <b>Selecionar arquivos</b> — a transcrição começa automaticamente</p>
+      <input type="file" id="file-input" multiple accept="audio/*,video/mp4,video/webm,video/ogg,.mp3,.wav,.ogg,.m4a,.aac,.flac,.wma,.opus,.amr,.aiff,.webm" hidden>
+      <div style="margin-top:14px;"><button class="btn primary" id="btn-pick" type="button">📂 Selecionar arquivos</button></div>
+      <div class="formats">
+        <span>MP3</span><span>WAV</span><span>OGG</span><span>M4A</span><span>AAC</span><span>FLAC</span><span>OPUS</span><span>WEBM</span><span>WMA</span>
+      </div>
+    </div>
+
+    <section id="batch">
+      <div class="stats">
+        <div class="stat"><small>Total no lote</small><b id="stat-total">0</b></div>
+        <div class="stat acc"><small>Em andamento</small><b id="stat-processing">0</b></div>
+        <div class="stat ok"><small>Concluídos</small><b id="stat-completed">0</b></div>
+        <div class="stat warn"><small>Na fila</small><b id="stat-pending">0</b></div>
+      </div>
+
+      <div class="bar-wrap">
+        <div class="bar-head"><span id="progress-text">0 de 0 concluídos</span><span id="progress-pct">0%</span></div>
+        <div class="bar"><div id="progress-bar"></div></div>
+      </div>
+
+      <div class="actions">
+        <button class="btn" id="btn-select-all-toggle" type="button">Selecionar todos</button>
+        <button class="btn warn" id="btn-pause" type="button" disabled>Pausar lote</button>
+        <button class="btn primary" id="btn-retry" type="button" hidden>Reprocessar (<span id="error-count">0</span>)</button>
+        <div class="spacer"></div>
+        <select id="csv-delimiter" title="Separador de colunas do CSV">
+          <option value=";">CSV: ponto e vírgula ( ; )</option>
+          <option value=",">CSV: vírgula ( , )</option>
+        </select>
+        <button class="btn csv" id="btn-csv" type="button" disabled>Baixar CSV</button>
+        <button class="btn ghost" id="btn-xlsx" type="button" disabled>Excel</button>
+        <button class="btn ghost" id="btn-docx" type="button" disabled>Word</button>
+        <button class="btn danger" id="btn-clear" type="button">Limpar</button>
+      </div>
+    </section>
+
+    <div class="list" id="list"></div>
+  </div>
+</div>
+
+<footer>
+  <a class="fbtn" href="https://wa.me/5511985926457?text=Ol%C3%A1%20Jackson!%20Reportando%20um%20bug%2Fsugest%C3%A3o%3A%20" target="_blank" rel="noopener">💬 Reportar bug ou sugerir função</a>
+  <div>Desenvolvido por <b>Jackson Gomes</b></div>
+</footer>
+
+<div id="toasts"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/docx@8.2.2/build/index.umd.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+<script>
+  // Configurações
+  const MODEL = 'gemini-2.5-flash';
+  const API_URL = 'https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent';
+  const MAX_INLINE_BYTES = 20 * 1024 * 1024; // limite de envio direto da API
+
+  const state = {
+    files: [],          // { id, file, name, size, type, duration, status, selected, language, styleLabel, transcript, errorMsg, objectUrl }
+    activeWorkers: 0,
+    isPaused: false,
+    apiKey: localStorage.getItem('gemini_custom_api_key') || '',
+    concurrency: parseInt(localStorage.getItem('gemini_concurrency') || '3', 10)
+  };
+
+  const $ = id => document.getElementById(id);
+
+  document.addEventListener('DOMContentLoaded', () => {
+    $('api-key').value = state.apiKey;
+    $('concurrency-select').value = String(state.concurrency);
+    setupDragAndDrop();
+    setupControls();
+    updateKeyNotice();
+    renderFilesList();
+    updateGlobalControls();
+  });
+
+  function hasKey() { return state.apiKey.length > 0; }
+
+  function updateKeyNotice() {
+    $('notice').hidden = hasKey();
+  }
+
+  function setupControls() {
+    $('btn-save-key').addEventListener('click', saveSettings);
+    $('api-key').addEventListener('keydown', e => { if (e.key === 'Enter') saveSettings(); });
+    $('btn-toggle-key').addEventListener('click', () => {
+      const input = $('api-key');
+      const show = input.type === 'password';
+      input.type = show ? 'text' : 'password';
+      $('btn-toggle-key').textContent = show ? 'Ocultar' : 'Mostrar';
+    });
+    $('concurrency-select').addEventListener('change', e => {
+      state.concurrency = parseInt(e.target.value, 10);
+      localStorage.setItem('gemini_concurrency', String(state.concurrency));
+      startBatchQueue();
+    });
+    $('btn-pick').addEventListener('click', () => $('file-input').click());
+    $('btn-pause').addEventListener('click', togglePauseProcessing);
+    $('btn-retry').addEventListener('click', retryAllErrors);
+    $('btn-select-all-toggle').addEventListener('click', () => {
+      const allSelected = state.files.every(f => f.selected);
+      toggleSelectAll(!allSelected);
+    });
+    $('btn-csv').addEventListener('click', () => exportAll('csv'));
+    $('btn-xlsx').addEventListener('click', () => exportAll('xlsx'));
+    $('btn-docx').addEventListener('click', () => exportAll('docx'));
+    $('btn-clear').addEventListener('click', clearAllFiles);
+  }
+
+  function setupDragAndDrop() {
+    const dropZone = $('drop');
+    const fileInput = $('file-input');
+
+    ['dragenter', 'dragover'].forEach(evt => dropZone.addEventListener(evt, e => {
+      e.preventDefault();
+      e.stopPropagation();
+      dropZone.classList.add('over');
+    }));
+
+    ['dragleave', 'dragend'].forEach(evt => dropZone.addEventListener(evt, e => {
+      e.preventDefault();
+      dropZone.classList.remove('over');
+    }));
+
+    dropZone.addEventListener('drop', e => {
+      e.preventDefault();
+      e.stopPropagation();
+      dropZone.classList.remove('over');
+      if (e.dataTransfer && e.dataTransfer.files.length > 0) {
+        handleFiles(e.dataTransfer.files);
+      }
+    });
+
+    fileInput.addEventListener('change', e => {
+      if (e.target.files && e.target.files.length > 0) {
+        handleFiles(e.target.files);
+        fileInput.value = ''; // permite selecionar o mesmo arquivo de novo
+      }
+    });
+  }
+
+  // Adiciona arquivos à fila. Só começa a transcrever se houver chave.
+  function handleFiles(fileList) {
+    let addedCount = 0;
+
+    Array.from(fileList).forEach(file => {
+      const isAudioOrMedia = file.type.startsWith('audio/') ||
+        file.type.startsWith('video/') ||
+        /\.(mp3|wav|ogg|m4a|aac|flac|wma|opus|amr|aiff|webm|mp4)$/i.test(file.name);
+
+      if (!isAudioOrMedia) {
+        showToast(`Formato não suportado, ignorado: ${file.name}`, 'warning');
+        return;
+      }
+
+      const id = 'audio_' + Date.now() + '_' + Math.random().toString(36).slice(2, 8);
+      const langSelectEl = $('lang-select');
+      const styleSelectEl = $('format-style-select');
+      const audioObj = {
+        id,
+        file,
+        name: file.name,
+        size: formatBytes(file.size),
+        type: resolveMimeType(file),
+        duration: 'Calculando...',
+        status: 'pending',
+        selected: true,
+        language: langSelectEl.options[langSelectEl.selectedIndex].text,
+        styleLabel: styleSelectEl.options[styleSelectEl.selectedIndex].text,
+        transcript: '',
+        errorMsg: '',
+        objectUrl: URL.createObjectURL(file)
+      };
+
+      state.files.push(audioObj);
+      extractAudioDuration(audioObj);
+      addedCount++;
+    });
+
+    if (addedCount > 0) {
+      renderFilesList();
+      updateGlobalControls();
+      if (!hasKey()) {
+        showToast(`${addedCount} arquivo(s) na fila. Adicione a chave da API para começar.`, 'warning');
+        $('api-key').focus();
+        return;
+      }
+      state.isPaused = false;
+      startBatchQueue();
+      showToast(`${addedCount} arquivo(s) adicionado(s). Transcrição iniciada.`, 'info');
+    }
+  }
+
+  // Lê a duração do áudio com o elemento Audio do navegador
+  function extractAudioDuration(audioObj) {
+    const tempAudio = new Audio();
+    tempAudio.preload = 'metadata';
+    tempAudio.src = audioObj.objectUrl;
+    tempAudio.onloadedmetadata = () => {
+      audioObj.duration = isFinite(tempAudio.duration) ? formatDuration(tempAudio.duration) : 'Desconhecida';
+      const metaEl = document.getElementById(`meta-${audioObj.id}`);
+      if (metaEl) metaEl.textContent = metaText(audioObj);
+    };
+    tempAudio.onerror = () => { audioObj.duration = 'Desconhecida'; };
+  }
+
+  function startBatchQueue() {
+    if (state.isPaused || !hasKey()) return;
+    while (state.activeWorkers < state.concurrency) {
+      const nextPending = state.files.find(f => f.status === 'pending');
+      if (!nextPending) break;
+      processQueueWorker();
+    }
+  }
+
+  async function processQueueWorker() {
+    if (state.isPaused) return;
+    const item = state.files.find(f => f.status === 'pending');
+    if (!item) return;
+
+    state.activeWorkers++;
+    item.status = 'processing';
+    renderSingleCard(item);
+    updateGlobalControls();
+
+    try {
+      await transcribeAudioItem(item);
+    } finally {
+      state.activeWorkers--;
+      updateGlobalControls();
+      if (!state.isPaused) processQueueWorker();
+    }
+  }
+
+  function buildPrompt(formatStyle, language) {
+    let styleInstruction = 'Transcreva o áudio com máxima precisão, pontuação adequada e parágrafos bem organizados. Retorne APENAS o texto transcrito, sem comentários introdutórios ou conclusivos.';
+    if (formatStyle === 'speakers') {
+      styleInstruction = 'Transcreva o áudio identificando os diferentes locutores (ex: Locutor 1:, Locutor 2:). Retorne APENAS a transcrição formatada, sem introduções.';
+    } else if (formatStyle === 'timestamps') {
+      styleInstruction = 'Transcreva o áudio inserindo marcações de tempo [MM:SS] no início de cada trecho ou mudança de assunto. Retorne APENAS a transcrição.';
+    } else if (formatStyle === 'summary') {
+      styleInstruction = 'Forneça um resumo executivo estruturado em tópicos principais do que é falado neste áudio.';
+    }
+    return `Idioma alvo: ${language}.\nInstrução: ${styleInstruction}`;
+  }
+
+  // Transcreve um item usando a API Gemini
+  async function transcribeAudioItem(item) {
+    try {
+      if (item.file.size > MAX_INLINE_BYTES) {
+        throw new Error(`Arquivo com ${item.size}. O envio direto aceita até 20 MB — divida o áudio em partes menores.`);
+      }
+
+      const base64Data = await fileToBase64(item.file);
+      const langSelectEl = $('lang-select');
+      const styleSelectEl = $('format-style-select');
+      item.language = langSelectEl.options[langSelectEl.selectedIndex].text;
+      item.styleLabel = styleSelectEl.options[styleSelectEl.selectedIndex].text;
+
+      const payload = {
+        contents: [{
+          parts: [
+            { text: buildPrompt(styleSelectEl.value, langSelectEl.value) },
+            { inlineData: { mimeType: item.type, data: base64Data } }
+          ]
+        }]
+      };
+
+      const response = await fetch(API_URL, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': state.apiKey
+        },
+        body: JSON.stringify(payload)
+      });
+
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({}));
+        throw new Error(errData.error?.message || `Erro HTTP ${response.status} ao comunicar com a API.`);
+      }
+
+      const data = await response.json();
+      const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!text) throw new Error('A API não retornou texto transcrito para este áudio.');
+
+      item.transcript = text.trim();
+      item.status = 'completed';
+      item.errorMsg = '';
+    } catch (err) {
+      console.error('Erro na transcrição:', err);
+      item.status = 'error';
+      item.errorMsg = err.message || 'Falha desconhecida ao processar o áudio.';
+    }
+
+    renderSingleCard(item);
+    updateGlobalControls();
+  }
+
+  function togglePauseProcessing() {
+    state.isPaused = !state.isPaused;
+    updateGlobalControls();
+    if (!state.isPaused) {
+      startBatchQueue();
+      showToast('Processamento retomado.', 'info');
+    } else {
+      showToast('Fila pausada. Os arquivos em andamento terminam antes de parar.', 'warning');
+    }
+  }
+
+  function retryAllErrors() {
+    let count = 0;
+    state.files.forEach(f => {
+      if (f.status === 'error') {
+        f.status = 'pending';
+        f.errorMsg = '';
+        count++;
+      }
+    });
+    if (count > 0) {
+      state.isPaused = false;
+      renderFilesList();
+      updateGlobalControls();
+      startBatchQueue();
+      showToast(`Reprocessando ${count} arquivo(s) com erro...`, 'info');
+    }
+  }
+
+  function transcribeSingleById(id) {
+    const item = state.files.find(f => f.id === id);
+    if (!item) return;
+    item.status = 'pending';
+    item.errorMsg = '';
+    state.isPaused = false;
+    renderSingleCard(item);
+    updateGlobalControls();
+    startBatchQueue();
+  }
+
+  // Renderização
+  function renderFilesList() {
+    const listEl = $('list');
+    listEl.innerHTML = '';
+
+    if (state.files.length === 0) {
+      $('batch').classList.remove('show');
+      listEl.innerHTML = '<div class="empty">Sua fila está vazia. Selecione ou arraste os áudios acima.</div>';
+      return;
+    }
+
+    $('batch').classList.add('show');
+    state.files.forEach(item => listEl.appendChild(createCardElement(item)));
+  }
+
+  function renderSingleCard(item) {
+    const existing = document.getElementById(`card-${item.id}`);
+    if (!existing) {
+      renderFilesList();
+      return;
+    }
+    existing.replaceWith(createCardElement(item));
+  }
+
+  function statusLabel(status) {
+    return {
+      pending: 'Na fila',
+      processing: 'Transcrevendo...',
+      completed: 'Concluído',
+      error: 'Erro'
+    }[status] || status;
+  }
+
+  function metaText(item) {
+    const type = item.type.split('/')[1]?.toUpperCase() || 'AUDIO';
+    return `${item.size} • ${item.duration} • ${type}`;
+  }
+
+  function createCardElement(item) {
+    const div = document.createElement('div');
+    div.id = `card-${item.id}`;
+    div.className = `item ${item.status}`;
+
+    const resultHtml = item.status === 'completed' ? `
+      <div class="result">
+        <div class="result-tools">
+          <button class="btn" onclick="copyTranscript('${item.id}')">📋 Copiar</button>
+          <button class="btn ghost" onclick="exportSingle('${item.id}', 'csv')">CSV</button>
+          <button class="btn ghost" onclick="exportSingle('${item.id}', 'xlsx')">Excel</button>
+          <button class="btn ghost" onclick="exportSingle('${item.id}', 'docx')">Word</button>
+        </div>
+        <textarea oninput="updateTranscriptText('${item.id}', this.value)">${escapeHtml(item.transcript)}</textarea>
+      </div>` : '';
+
+    const errorHtml = item.status === 'error' ? `
+      <div class="err-msg">${escapeHtml(item.errorMsg)}</div>` : '';
+
+    const retryBtn = item.status === 'error' ? `
+      <button class="btn ghost" onclick="transcribeSingleById('${item.id}')">↻ Tentar novamente</button>` : '';
+
+    div.innerHTML = `
+      <div class="item-head">
+        <input type="checkbox" ${item.selected ? 'checked' : ''} onchange="toggleFileSelection('${item.id}', this.checked)" title="Incluir na exportação em lote">
+        <div class="item-name">
+          <b title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</b>
+          <small id="meta-${item.id}">${escapeHtml(metaText(item))}</small>
+        </div>
+        <span class="status ${item.status}">${statusLabel(item.status)}</span>
+        ${retryBtn}
+        <button class="rm" onclick="removeFile('${item.id}')" title="Remover arquivo">✕</button>
+      </div>
+      <audio controls preload="metadata" src="${item.objectUrl}"></audio>
+      ${resultHtml}
+      ${errorHtml}
+    `;
+
+    return div;
+  }
+
+  function updateGlobalControls() {
+    const total = state.files.length;
+    const completed = state.files.filter(f => f.status === 'completed').length;
+    const pending = state.files.filter(f => f.status === 'pending').length;
+    const processing = state.files.filter(f => f.status === 'processing').length;
+    const errors = state.files.filter(f => f.status === 'error').length;
+
+    $('stat-total').textContent = total;
+    $('stat-processing').textContent = processing;
+    $('stat-completed').textContent = completed;
+    $('stat-pending').textContent = pending;
+
+    const selectAllBtn = $('btn-select-all-toggle');
+    selectAllBtn.textContent = total > 0 && state.files.every(f => f.selected) ? 'Desmarcar todos' : 'Selecionar todos';
+    selectAllBtn.disabled = total === 0;
+
+    const btnPause = $('btn-pause');
+    const hasWork = pending > 0 || processing > 0;
+    btnPause.disabled = !hasWork;
+    btnPause.className = state.isPaused ? 'btn primary' : 'btn warn';
+    if (state.isPaused) {
+      btnPause.textContent = `▶ Retomar lote (${pending})`;
+    } else {
+      btnPause.textContent = processing > 0 ? `⏸ Pausar (${processing} ativos / ${pending} na fila)` : '⏸ Pausar lote';
+    }
+
+    const btnRetry = $('btn-retry');
+    btnRetry.hidden = errors === 0;
+    $('error-count').textContent = errors;
+
+    const percent = total > 0 ? Math.round((completed / total) * 100) : 0;
+    $('progress-text').textContent = `${completed} de ${total} concluídos`;
+    $('progress-pct').textContent = `${percent}%`;
+    $('progress-bar').style.width = `${percent}%`;
+
+    const selectedCompleted = state.files.filter(f => f.status === 'completed' && f.selected).length;
+    const hasCompleted = completed > 0;
+    const btnCsv = $('btn-csv');
+    btnCsv.disabled = !hasCompleted;
+    btnCsv.textContent = selectedCompleted > 0 && selectedCompleted < completed
+      ? `Baixar CSV (${selectedCompleted} selec.)`
+      : `Baixar CSV${completed > 0 ? ' (' + completed + ')' : ''}`;
+    $('btn-xlsx').disabled = !hasCompleted;
+    $('btn-docx').disabled = !hasCompleted;
+    $('btn-clear').disabled = total === 0;
+  }
+
+  function toggleSelectAll(isChecked) {
+    state.files.forEach(f => { f.selected = isChecked; });
+    renderFilesList();
+    updateGlobalControls();
+  }
+
+  function toggleFileSelection(id, isChecked) {
+    const item = state.files.find(f => f.id === id);
+    if (item) {
+      item.selected = isChecked;
+      updateGlobalControls();
+    }
+  }
+
+  function updateTranscriptText(id, value) {
+    const item = state.files.find(f => f.id === id);
+    if (item) item.transcript = value;
+  }
+
+  function removeFile(id) {
+    const idx = state.files.findIndex(f => f.id === id);
+    if (idx !== -1) {
+      URL.revokeObjectURL(state.files[idx].objectUrl);
+      state.files.splice(idx, 1);
+      renderFilesList();
+      updateGlobalControls();
+    }
+  }
+
+  function clearAllFiles() {
+    state.files.forEach(f => URL.revokeObjectURL(f.objectUrl));
+    state.files = [];
+    state.isPaused = false;
+    renderFilesList();
+    updateGlobalControls();
+    showToast('Lista limpa.', 'info');
+  }
+
+  function copyTranscript(id) {
+    const item = state.files.find(f => f.id === id);
+    if (!item || !item.transcript) return;
+    const textarea = document.createElement('textarea');
+    textarea.value = item.transcript;
+    document.body.appendChild(textarea);
+    textarea.select();
+    document.execCommand('copy');
+    document.body.removeChild(textarea);
+    showToast('Texto copiado.', 'success');
+  }
+
+  // Exportação
+  function exportSingle(id, format) {
+    const item = state.files.find(f => f.id === id);
+    if (!item || item.status !== 'completed') return;
+    const baseName = item.name.replace(/\.[^/.]+$/, '');
+    generateExport([item], format, baseName);
+  }
+
+  function exportAll(format) {
+    const completedItems = state.files.filter(f => f.status === 'completed');
+    if (completedItems.length === 0) {
+      showToast('Nenhuma transcrição concluída para exportar.', 'warning');
+      return;
+    }
+    const selectedItems = completedItems.filter(f => f.selected);
+    const itemsToExport = selectedItems.length > 0 ? selectedItems : completedItems;
+    const dateStr = new Date().toISOString().slice(0, 10);
+    generateExport(itemsToExport, format, `transcricoes_lote_${dateStr}`);
+  }
+
+  async function generateExport(items, format, baseFileName) {
+    try {
+      if (format === 'csv') exportToCSV(items, `${baseFileName}.csv`);
+      else if (format === 'xlsx') exportToExcel(items, `${baseFileName}.xlsx`);
+      else if (format === 'docx') await exportToWord(items, `${baseFileName}.docx`);
+      showToast(`Arquivo ${format.toUpperCase()} gerado.`, 'success');
+    } catch (err) {
+      console.error(err);
+      showToast(`Erro ao exportar ${format.toUpperCase()}: ${err.message}`, 'error');
+    }
+  }
+
+  // CSV com BOM UTF-8 (acentos corretos no Excel) e separador escolhido pelo usuário
+  function exportToCSV(items, fileName) {
+    const delimiter = $('csv-delimiter').value || ';';
+    const statusLabels = { pending: 'Aguardando', processing: 'Processando', completed: 'Concluído', error: 'Erro' };
+    const headers = ['Arquivo', 'Status', 'Duração', 'Idioma', 'Estilo', 'Transcrição'];
+    const cell = val => `"${String(val ?? '').replace(/"/g, '""')}"`;
+
+    const rows = items.map(item => [
+      cell(item.name),
+      cell(statusLabels[item.status] || item.status),
+      cell(item.duration),
+      cell(item.language || 'Auto-detectar'),
+      cell(item.styleLabel || 'Transcrição completa'),
+      cell(item.transcript)
+    ]);
+
+    const csvContent = '﻿' + [headers.map(cell).join(delimiter), ...rows.map(r => r.join(delimiter))].join('\r\n');
+    saveAs(new Blob([csvContent], { type: 'text/csv;charset=utf-8;' }), fileName);
+  }
+
+  function exportToExcel(items, fileName) {
+    const data = items.map(item => ({
+      'Arquivo': item.name,
+      'Status': item.status === 'completed' ? 'Concluído' : item.status,
+      'Duração': item.duration,
+      'Idioma': item.language || 'Auto-detectar',
+      'Estilo': item.styleLabel || 'Transcrição completa',
+      'Transcrição': item.transcript
+    }));
+
+    const worksheet = XLSX.utils.json_to_sheet(data);
+    worksheet['!cols'] = [
+      { wch: 30 }, { wch: 14 }, { wch: 12 }, { wch: 22 }, { wch: 26 }, { wch: 80 }
+    ];
+
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Transcrições');
+    XLSX.writeFile(workbook, fileName);
+  }
+
+  async function exportToWord(items, fileName) {
+    const { Document, Packer, Paragraph, TextRun, HeadingLevel } = window.docx;
+    const children = [
+      new Paragraph({
+        heading: HeadingLevel.TITLE,
+        children: [new TextRun('Relatório de Transcrições de Áudio')],
+        spacing: { after: 300 }
+      })
+    ];
+
+    items.forEach((item, index) => {
+      children.push(
+        new Paragraph({
+          heading: HeadingLevel.HEADING_2,
+          children: [new TextRun(`${index + 1}. ${item.name}`)],
+          spacing: { before: 240, after: 100 }
+        }),
+        new Paragraph({
+          children: [new TextRun({
+            text: `Duração: ${item.duration} | Idioma: ${item.language || 'Auto-detectar'} | Estilo: ${item.styleLabel || 'Padrão'}`,
+            italics: true, color: '64748B', size: 20
+          })],
+          spacing: { after: 160 }
+        })
+      );
+
+      item.transcript.split(/\r?\n/).forEach(line => {
+        children.push(new Paragraph({ children: [new TextRun(line)], spacing: { after: 120 } }));
+      });
+    });
+
+    const doc = new Document({ sections: [{ properties: {}, children }] });
+    const blob = await Packer.toBlob(doc);
+    saveAs(blob, fileName);
+  }
+
+  // Configurações
+  function saveSettings() {
+    const keyInput = $('api-key').value.trim();
+    state.apiKey = keyInput;
+    localStorage.setItem('gemini_custom_api_key', keyInput);
+    updateKeyNotice();
+    if (hasKey()) {
+      showToast('Chave salva neste navegador.', 'success');
+      startBatchQueue();
+    } else {
+      showToast('Informe uma chave para transcrever.', 'warning');
+    }
+  }
+
+  // Utilitários
+  function fileToBase64(file) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result.split(',')[1]);
+      reader.onerror = error => reject(error);
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function resolveMimeType(file) {
+    if (file.type && file.type !== '') return file.type;
+    const ext = file.name.split('.').pop()?.toLowerCase();
+    const map = {
+      mp3: 'audio/mp3', wav: 'audio/wav', ogg: 'audio/ogg', m4a: 'audio/mp4',
+      aac: 'audio/aac', flac: 'audio/flac', webm: 'audio/webm', opus: 'audio/ogg',
+      wma: 'audio/x-ms-wma', amr: 'audio/amr', aiff: 'audio/aiff'
+    };
+    return map[ext] || 'audio/mp3';
+  }
+
+  function formatBytes(bytes) {
+    if (bytes === 0) return '0 Bytes';
+    const k = 1024;
+    const sizes = ['Bytes', 'KB', 'MB', 'GB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+  }
+
+  function formatDuration(seconds) {
+    const mins = Math.floor(seconds / 60);
+    const secs = Math.floor(seconds % 60);
+    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+  }
+
+  function escapeHtml(text) {
+    if (!text) return '';
+    const map = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' };
+    return String(text).replace(/[&<>"']/g, m => map[m]);
+  }
+
+  function showToast(message, type = 'info') {
+    const container = $('toasts');
+    const toast = document.createElement('div');
+    toast.className = `toast ${type}`;
+    toast.textContent = message;
+    container.appendChild(toast);
+    setTimeout(() => {
+      toast.style.opacity = '0';
+      setTimeout(() => toast.remove(), 300);
+    }, 3500);
+  }
+</script>
 </body>
 </html>
