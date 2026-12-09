@@ -234,6 +234,15 @@
           </div>
           <div class="hint" id="api-key-hint"></div>
         </div>
+        <div class="field wide" id="auto-keys">
+          <label>Chaves grátis (opcional — deixam o modo automático bem mais rápido)</label>
+          <div class="key-row">
+            <input type="password" id="auto-groq-key" placeholder="Chave Groq: gsk_..." autocomplete="off">
+            <input type="password" id="auto-gemini-key" placeholder="Chave Gemini: AIzaSy..." autocomplete="off">
+            <button class="btn primary" id="btn-save-auto-keys" type="button">Salvar</button>
+          </div>
+          <div class="hint">Ficam salvas só neste navegador e são usadas direto, sem passar pelo Worker. Crie em <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a> e <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>. Sem chave, o automático usa o Whisper no navegador.</div>
+        </div>
         <div class="field">
           <label for="lang-select">Idioma principal</label>
           <select id="lang-select">
@@ -382,11 +391,13 @@
 
   function applyEngineUI() {
     const local = isLocal();
-    const usesKeyField = !local && !isAuto() && !PROXY_URL;
+    const usesKeyField = !local && !isAuto();
     const info = { ...ENGINE_INFO[engine()] };
     if (PROXY_URL && isGroq()) info.sub = 'Transcreve com o <b>Whisper Large v3 Turbo na Groq</b> — o modo mais rápido, já configurado (sem chave). <b>Atenção:</b> o áudio é enviado para os servidores da Groq.';
     if (PROXY_URL && engine() === 'gemini') info.sub = 'Transcreve com o Gemini, já configurado (sem chave) — também identifica locutores e faz resumo. <b>Atenção:</b> o áudio é enviado para a API do Google.';
     $('key-field').style.display = usesKeyField ? '' : 'none';
+    $('auto-keys').style.display = isAuto() ? '' : 'none';
+    $('auto-groq-key').value = state.groqKey; $('auto-gemini-key').value = state.apiKey;
     $('model-field').style.display = (local || isAuto()) ? '' : 'none';
     $('sub-text').innerHTML = info.sub;
     if (usesKeyField) {
@@ -432,6 +443,7 @@
     });
     applyEngineUI();
     $('btn-save-key').addEventListener('click', saveSettings);
+    $('btn-save-auto-keys').addEventListener('click', saveAutoKeys);
     $('api-key').addEventListener('keydown', e => { if (e.key === 'Enter') saveSettings(); });
     $('btn-toggle-key').addEventListener('click', () => {
       const input = $('api-key');
@@ -762,9 +774,9 @@
     form.append('temperature', '0');
 
     for (let attempt = 0; attempt < 4; attempt++) {
-      const resp = await fetchAuto(GROQ_PROXY_URL || 'https://api.groq.com/openai/v1/audio/transcriptions', {
+      const resp = await fetchAuto(state.groqKey ? 'https://api.groq.com/openai/v1/audio/transcriptions' : GROQ_PROXY_URL, {
         method: 'POST',
-        headers: GROQ_PROXY_URL ? {} : { 'Authorization': 'Bearer ' + state.groqKey },
+        headers: state.groqKey ? { 'Authorization': 'Bearer ' + state.groqKey } : {},
         body: form
       });
       if (resp.status === 429 && isAuto()) {
@@ -806,11 +818,11 @@
         ]
       }]
     };
-    const response = await fetchAuto(PROXY_URL ? PROXY_URL + '/gemini' : API_URL, {
+    const response = await fetchAuto(state.apiKey ? API_URL : PROXY_URL + '/gemini', {
       method: 'POST',
-      headers: PROXY_URL
-        ? { 'Content-Type': 'application/json' }
-        : { 'Content-Type': 'application/json', 'x-goog-api-key': state.apiKey },
+      headers: state.apiKey
+        ? { 'Content-Type': 'application/json', 'x-goog-api-key': state.apiKey }
+        : { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload)
     });
     if (!response.ok) {
@@ -831,7 +843,11 @@
   // O Whisper no navegador fica por último porque não tem limite.
   function engineOrder() {
     if (engine() !== 'auto') return [engine()];
-    return PROXY_URL ? ['groq', 'gemini', 'local'] : ['local'];
+    const order = [];
+    if (state.groqKey || PROXY_URL) order.push('groq');
+    if (state.apiKey || PROXY_URL) order.push('gemini');
+    order.push('local');
+    return order;
   }
 
   // Transcreve um item com o motor escolhido (ou em cascata no modo automático)
@@ -1197,6 +1213,15 @@
   }
 
   // Configurações
+  function saveAutoKeys() {
+    state.groqKey = $('auto-groq-key').value.trim();
+    state.apiKey = $('auto-gemini-key').value.trim();
+    localStorage.setItem('groq_api_key', state.groqKey);
+    localStorage.setItem('gemini_custom_api_key', state.apiKey);
+    engineBlockedUntil.groq = 0; engineBlockedUntil.gemini = 0;
+    showToast('Chaves salvas neste navegador.', 'success');
+  }
+
   function saveSettings() {
     const keyInput = $('api-key').value.trim();
     if (isGroq()) {
