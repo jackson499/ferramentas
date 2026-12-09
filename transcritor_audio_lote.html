@@ -352,7 +352,7 @@
   const isLocal = () => engine() === 'local';
   const isGroq = () => engine() === 'groq';
   const currentKey = () => (isGroq() ? state.groqKey : state.apiKey);
-  function hasKey() { return currentKey().length > 0; }
+  function hasKey() { return (isGroq() && GROQ_PROXY_URL) || currentKey().length > 0; }
 
   const ENGINE_INFO = {
     local: {
@@ -374,7 +374,13 @@
 
   function applyEngineUI() {
     const local = isLocal();
-    const info = ENGINE_INFO[engine()];
+    const info = { ...ENGINE_INFO[engine()] };
+    if (isGroq() && GROQ_PROXY_URL) {
+      info.label = 'Senha da equipe (se houver)';
+      info.placeholder = 'deixe vazio se não houver senha';
+      info.hint = 'A chave da Groq já está configurada no servidor do escritório — é só escolher o motor e usar.';
+      info.sub = 'Transcreve com o <b>Whisper Large v3 Turbo na Groq</b> — o modo mais rápido e preciso, já configurado. <b>Atenção:</b> o áudio é enviado para os servidores da Groq.';
+    }
     $('key-field').style.display = local ? 'none' : '';
     $('model-field').style.display = local ? '' : 'none';
     $('sub-text').innerHTML = info.sub;
@@ -719,6 +725,9 @@
   // ---- Groq (Whisper Large v3 Turbo) ----
   const GROQ_LANG = { 'Português do Brasil': 'pt', 'Inglês': 'en', 'Espanhol': 'es', 'Francês': 'fr', 'Alemão': 'de' };
   const GROQ_MAX_BYTES = 25 * 1024 * 1024;
+  // Endereço do intermediário (Cloudflare Worker) que guarda a chave da Groq.
+  // Preenchido: ninguém precisa de chave; o campo vira "Senha da equipe" (opcional).
+  const GROQ_PROXY_URL = '';
 
   async function transcribeGroq(item) {
     if (item.file.size > GROQ_MAX_BYTES) {
@@ -732,9 +741,11 @@
     form.append('temperature', '0');
 
     for (let attempt = 0; attempt < 4; attempt++) {
-      const resp = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+      const resp = await fetch(GROQ_PROXY_URL || 'https://api.groq.com/openai/v1/audio/transcriptions', {
         method: 'POST',
-        headers: { 'Authorization': 'Bearer ' + state.groqKey },
+        headers: GROQ_PROXY_URL
+          ? (state.groqKey ? { 'X-Team-Password': state.groqKey } : {})
+          : { 'Authorization': 'Bearer ' + state.groqKey },
         body: form
       });
       if (resp.status === 429) {
