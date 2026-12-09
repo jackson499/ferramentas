@@ -210,7 +210,8 @@
         <div class="field">
           <label for="engine-select">Motor de transcrição</label>
           <select id="engine-select">
-            <option value="local">Whisper — grátis</option>
+            <option value="local">Whisper no navegador — grátis</option>
+            <option value="groq">Groq (Whisper Turbo) — mais rápido</option>
             <option value="gemini">Gemini — com chave</option>
           </select>
         </div>
@@ -220,16 +221,17 @@
             <option value="onnx-community/whisper-tiny">Tiny (rápido)</option>
             <option value="onnx-community/whisper-base" selected>Base (recomendado)</option>
             <option value="onnx-community/whisper-small">Small (mais preciso)</option>
+            <option value="onnx-community/whisper-large-v3-turbo">Large Turbo (o mais preciso, ~1 GB, precisa de placa de vídeo)</option>
           </select>
         </div>
         <div class="field wide" id="key-field">
-          <label for="api-key">Chave da API Gemini</label>
+          <label for="api-key" id="api-key-label">Chave da API</label>
           <div class="key-row">
             <input type="password" id="api-key" placeholder="AIzaSy..." autocomplete="off">
             <button class="btn" id="btn-toggle-key" type="button" title="Mostrar ou ocultar a chave">Mostrar</button>
             <button class="btn primary" id="btn-save-key" type="button">Salvar</button>
           </div>
-          <div class="hint">Gere a sua chave em <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>.</div>
+          <div class="hint" id="api-key-hint"></div>
         </div>
         <div class="field">
           <label for="lang-select">Idioma principal</label>
@@ -331,13 +333,13 @@
     activeWorkers: 0,
     isPaused: false,
     apiKey: localStorage.getItem('gemini_custom_api_key') || '',
+    groqKey: localStorage.getItem('groq_api_key') || '',
     concurrency: parseInt(localStorage.getItem('gemini_concurrency') || '3', 10)
   };
 
   const $ = id => document.getElementById(id);
 
   document.addEventListener('DOMContentLoaded', () => {
-    $('api-key').value = state.apiKey;
     $('concurrency-select').value = String(state.concurrency);
     setupDragAndDrop();
     setupControls();
@@ -346,24 +348,50 @@
     updateGlobalControls();
   });
 
-  const isLocal = () => $('engine-select').value === 'local';
-  function hasKey() { return state.apiKey.length > 0; }
+  const engine = () => $('engine-select').value;
+  const isLocal = () => engine() === 'local';
+  const isGroq = () => engine() === 'groq';
+  const currentKey = () => (isGroq() ? state.groqKey : state.apiKey);
+  function hasKey() { return currentKey().length > 0; }
+
+  const ENGINE_INFO = {
+    local: {
+      sub: 'Transcreve vários áudios <b>direto no seu navegador</b> com o Whisper — grátis, sem chave e <b>sem enviar o áudio para nenhum servidor</b>. Na primeira vez baixa o modelo escolhido (fica guardado no navegador).'
+    },
+    groq: {
+      label: 'Chave da API Groq (grátis)', placeholder: 'gsk_...',
+      hint: 'Grátis e sem cartão: crie em <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a>. Limite gratuito de cerca de 8 horas de áudio por dia e 25 MB por arquivo.',
+      sub: 'Transcreve com o <b>Whisper Large v3 Turbo na Groq</b> — o modo mais rápido e preciso, grátis com chave. <b>Atenção:</b> o áudio é enviado para os servidores da Groq; a chave fica salva somente neste navegador.'
+    },
+    gemini: {
+      label: 'Chave da API Gemini', placeholder: 'AIzaSy...',
+      hint: 'Gere a sua chave em <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>.',
+      sub: 'Transcreve com o Gemini, que também identifica locutores e faz resumo. <b>Atenção:</b> o áudio é enviado para a API do Google; a chave fica salva somente neste navegador.'
+    }
+  };
   // Pode transcrever? Local não precisa de chave.
   function canRun() { return isLocal() || hasKey(); }
 
   function applyEngineUI() {
     const local = isLocal();
+    const info = ENGINE_INFO[engine()];
     $('key-field').style.display = local ? 'none' : '';
     $('model-field').style.display = local ? '' : 'none';
-    $('sub-text').innerHTML = local
-      ? 'Transcreve vários áudios <b>direto no seu navegador</b> com o Whisper — grátis, sem chave e <b>sem enviar o áudio para nenhum servidor</b>. Na primeira vez baixa o modelo escolhido (fica guardado no navegador).'
-      : 'Transcreve vários áudios com o Gemini e exporta em CSV, Excel ou Word. <b>Atenção:</b> o áudio é enviado para a API do Google; a chave fica salva somente neste navegador.';
+    $('sub-text').innerHTML = info.sub;
+    if (!local) {
+      $('api-key-label').textContent = info.label;
+      $('api-key').placeholder = info.placeholder;
+      $('api-key-hint').innerHTML = info.hint;
+      $('api-key').value = currentKey();
+      $('notice').innerHTML = `Falta a <b>${info.label.replace(' (grátis)', '')}</b>. Cole a sua no campo abaixo e clique em <b>Salvar</b> para iniciar a transcrição.`;
+    }
     // Locutores e resumo só existem no Gemini
+    const geminiMode = engine() === 'gemini';
     document.querySelectorAll('#format-style-select option').forEach(o => {
       const geminiOnly = o.value === 'speakers' || o.value === 'summary';
-      o.disabled = local && geminiOnly;
+      o.disabled = !geminiMode && geminiOnly;
     });
-    if (local && ['speakers', 'summary'].includes($('format-style-select').value)) {
+    if (!geminiMode && ['speakers', 'summary'].includes($('format-style-select').value)) {
       $('format-style-select').value = 'verbatim';
     }
     // O Whisper local usa o processador: um arquivo por vez
@@ -579,7 +607,7 @@
             if (m.useGpu) {
               try {
                 p = await mod.pipeline('automatic-speech-recognition', m.model, {
-                  device: 'webgpu', dtype: { encoder_model: 'fp32', decoder_model_merged: 'q4' }, progress_callback });
+                  device: 'webgpu', dtype: { encoder_model: m.model.includes('large') ? 'fp16' : 'fp32', decoder_model_merged: 'q4' }, progress_callback });
                 device = 'webgpu';
               } catch (err) { p = null; }
             }
@@ -688,15 +716,57 @@
     return (res.text || '').trim();
   }
 
-  // Transcreve um item (Whisper local ou API Gemini)
+  // ---- Groq (Whisper Large v3 Turbo) ----
+  const GROQ_LANG = { 'Português do Brasil': 'pt', 'Inglês': 'en', 'Espanhol': 'es', 'Francês': 'fr', 'Alemão': 'de' };
+  const GROQ_MAX_BYTES = 25 * 1024 * 1024;
+
+  async function transcribeGroq(item) {
+    if (item.file.size > GROQ_MAX_BYTES) {
+      throw new Error(`Arquivo com ${item.size}. No plano grátis da Groq o limite é 25 MB por arquivo — divida o áudio ou use o Whisper no navegador.`);
+    }
+    const form = new FormData();
+    form.append('file', item.file, item.name);
+    form.append('model', 'whisper-large-v3-turbo');
+    form.append('language', GROQ_LANG[$('lang-select').value] || 'pt');
+    form.append('response_format', 'verbose_json');
+    form.append('temperature', '0');
+
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const resp = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + state.groqKey },
+        body: form
+      });
+      if (resp.status === 429) {
+        // Limite por minuto: espera o tempo indicado e tenta de novo
+        const wait = Math.min(parseFloat(resp.headers.get('retry-after')) || 15, 60);
+        setEngineStatus(`Groq: limite por minuto atingido, aguardando ${Math.round(wait)}s...`);
+        await new Promise(r => setTimeout(r, wait * 1000));
+        continue;
+      }
+      if (!resp.ok) {
+        const err = await resp.json().catch(() => ({}));
+        throw new Error(err.error?.message || `Erro HTTP ${resp.status} na Groq.`);
+      }
+      setEngineStatus('');
+      const data = await resp.json();
+      if ($('format-style-select').value === 'timestamps' && data.segments?.length) {
+        return data.segments.map(sg => `[${formatDuration(sg.start || 0)}] ${sg.text.trim()}`).join('\n');
+      }
+      return (data.text || '').trim();
+    }
+    throw new Error('Limite gratuito da Groq atingido. Tente de novo em alguns minutos.');
+  }
+
+  // Transcreve um item (Whisper local, Groq ou Gemini)
   async function transcribeAudioItem(item) {
     try {
-      if (isLocal()) {
+      if (isLocal() || isGroq()) {
         const langSelectEl = $('lang-select');
         const styleSelectEl = $('format-style-select');
         item.language = langSelectEl.options[langSelectEl.selectedIndex].text;
         item.styleLabel = styleSelectEl.options[styleSelectEl.selectedIndex].text;
-        const text = await transcribeLocal(item);
+        const text = isGroq() ? await transcribeGroq(item) : await transcribeLocal(item);
         if (!text) throw new Error('Nenhuma fala foi detectada neste áudio.');
         item.transcript = text;
         item.status = 'completed';
@@ -1082,8 +1152,13 @@
   // Configurações
   function saveSettings() {
     const keyInput = $('api-key').value.trim();
-    state.apiKey = keyInput;
-    localStorage.setItem('gemini_custom_api_key', keyInput);
+    if (isGroq()) {
+      state.groqKey = keyInput;
+      localStorage.setItem('groq_api_key', keyInput);
+    } else {
+      state.apiKey = keyInput;
+      localStorage.setItem('gemini_custom_api_key', keyInput);
+    }
     updateKeyNotice();
     if (hasKey()) {
       showToast('Chave salva neste navegador.', 'success');
