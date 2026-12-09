@@ -211,9 +211,9 @@
         <div class="field" id="model-field">
           <label for="model-select">Modelo Whisper</label>
           <select id="model-select">
-            <option value="Xenova/whisper-tiny">Tiny — mais rápido (~40 MB)</option>
-            <option value="Xenova/whisper-base" selected>Base — equilibrado (~75 MB)</option>
-            <option value="Xenova/whisper-small">Small — mais preciso (~250 MB)</option>
+            <option value="onnx-community/whisper-tiny">Tiny — mais rápido, menos preciso</option>
+            <option value="onnx-community/whisper-base" selected>Base — equilibrado (recomendado)</option>
+            <option value="onnx-community/whisper-small">Small — mais preciso, mais lento</option>
           </select>
         </div>
         <div class="field wide" id="key-field">
@@ -297,6 +297,7 @@
     </section>
 
     <div class="list" id="list"></div>
+    <p class="hint" style="margin-top:16px;">Dica: com placa de vídeo compatível (Chrome/Edge atualizados) o Whisper roda bem mais rápido. Para lotes muito grandes, use o <a href="transcritor_local.py" download>script Python offline</a> (<code>pip install faster-whisper openpyxl python-docx</code>).</p>
   </div>
 </div>
 
@@ -369,7 +370,9 @@
 
   function setupControls() {
     $('engine-select').value = localStorage.getItem('transcritor_engine') || 'local';
-    $('model-select').value = localStorage.getItem('transcritor_model') || 'Xenova/whisper-base';
+    const savedModel = localStorage.getItem('transcritor_model') || '';
+    $('model-select').value = savedModel.startsWith('onnx-community/') ? savedModel : 'onnx-community/whisper-base';
+    if (!$('model-select').value) $('model-select').value = 'onnx-community/whisper-base';
     $('engine-select').addEventListener('change', () => {
       localStorage.setItem('transcritor_engine', $('engine-select').value);
       applyEngineUI();
@@ -519,6 +522,7 @@
 
     state.activeWorkers++;
     item.status = 'processing';
+    item.startedAt = Date.now();
     renderSingleCard(item);
     updateGlobalControls();
 
@@ -555,7 +559,7 @@
     self.onmessage = async (e) => {
       const m = e.data;
       try {
-        const mod = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3');
+        const mod = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1');
         if (m.type === 'load') {
           const key = m.model + '|' + m.useGpu;
           if (!(pipe && loadedKey === key)) {
@@ -590,6 +594,22 @@
 
   let worker = null, nextMsgId = 1, workerDevice = '';
   const pendingMsgs = new Map();
+
+  // Atualiza o tempo decorrido dos itens em andamento
+  setInterval(() => {
+    document.querySelectorAll('[data-elapsed]').forEach(el => {
+      const it = state.files.find(f => f.id === el.dataset.elapsed);
+      if (it && it.startedAt) el.textContent = formatDuration((Date.now() - it.startedAt) / 1000);
+    });
+  }, 1000);
+
+  // Avisa antes de fechar a página com transcrições em andamento ou não exportadas
+  window.addEventListener('beforeunload', e => {
+    if (state.files.some(f => ['pending', 'processing', 'completed'].includes(f.status))) {
+      e.preventDefault();
+      e.returnValue = '';
+    }
+  });
 
   function setEngineStatus(text) { $('engine-status').textContent = text || ''; }
 
@@ -789,7 +809,7 @@
   function statusLabel(status) {
     return {
       pending: 'Na fila',
-      processing: 'Transcrevendo...',
+      processing: 'Transcrevendo',
       completed: 'Concluído',
       error: 'Erro'
     }[status] || status;
@@ -829,7 +849,7 @@
           <b title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</b>
           <small id="meta-${item.id}">${escapeHtml(metaText(item))}</small>
         </div>
-        <span class="status ${item.status}">${statusLabel(item.status)}</span>
+        <span class="status ${item.status}">${statusLabel(item.status)}${item.status === 'processing' ? ' <span data-elapsed="' + item.id + '">00:00</span>' : ''}</span>
         ${retryBtn}
         <button class="rm" onclick="removeFile('${item.id}')" title="Remover arquivo">✕</button>
       </div>
