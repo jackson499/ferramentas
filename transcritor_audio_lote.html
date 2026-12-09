@@ -742,6 +742,14 @@
   // Preenchido: ninguém precisa de chave; o campo vira "Senha da equipe" (opcional).
   const GROQ_PROXY_URL = PROXY_URL ? PROXY_URL + '/groq' : '';
 
+  // No automático, se o servidor não responder em 20 s desiste e passa para o próximo motor
+  function fetchAuto(url, opts) {
+    if (!isAuto()) return fetch(url, opts);
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 20000);
+    return fetch(url, { ...opts, signal: ctl.signal }).finally(() => clearTimeout(t));
+  }
+
   async function transcribeGroq(item) {
     if (item.file.size > GROQ_MAX_BYTES) {
       throw new Error(`Arquivo com ${item.size}. No plano grátis da Groq o limite é 25 MB por arquivo — divida o áudio ou use o Whisper no navegador.`);
@@ -754,7 +762,7 @@
     form.append('temperature', '0');
 
     for (let attempt = 0; attempt < 4; attempt++) {
-      const resp = await fetch(GROQ_PROXY_URL || 'https://api.groq.com/openai/v1/audio/transcriptions', {
+      const resp = await fetchAuto(GROQ_PROXY_URL || 'https://api.groq.com/openai/v1/audio/transcriptions', {
         method: 'POST',
         headers: GROQ_PROXY_URL ? {} : { 'Authorization': 'Bearer ' + state.groqKey },
         body: form
@@ -798,7 +806,7 @@
         ]
       }]
     };
-    const response = await fetch(PROXY_URL ? PROXY_URL + '/gemini' : API_URL, {
+    const response = await fetchAuto(PROXY_URL ? PROXY_URL + '/gemini' : API_URL, {
       method: 'POST',
       headers: PROXY_URL
         ? { 'Content-Type': 'application/json' }
@@ -815,6 +823,7 @@
     return text.trim();
   }
 
+  const engineBlockedUntil = { groq: 0, gemini: 0 };
   const ENGINE_NAMES = { local: 'Whisper (navegador)', groq: 'Groq', gemini: 'Gemini' };
   const ENGINE_FN = { local: transcribeLocal, groq: transcribeGroq, gemini: transcribeGemini };
 
@@ -835,6 +844,8 @@
     const order = engineOrder();
     const failures = [];
     for (const eng of order) {
+      // Disjuntor: motor remoto que já falhou nesta sessão é pulado (não perde tempo de novo)
+      if (isAuto() && eng !== 'local' && engineBlockedUntil[eng] > Date.now()) continue;
       try {
         const text = await ENGINE_FN[eng](item);
         if (!text) throw new Error('Nenhuma fala foi detectada neste áudio.');
@@ -845,6 +856,11 @@
         break;
       } catch (err) {
         console.error(`Erro no motor ${eng}:`, err);
+        if (isAuto() && eng !== 'local') {
+          const cota = /cota|limite/i.test(err.message || '');
+          // cota: pausa 2 min; rede/chave/servidor fora do ar: pausa 30 min
+          engineBlockedUntil[eng] = Date.now() + (cota ? 2 : 30) * 60000;
+        }
         failures.push(`${ENGINE_NAMES[eng]}: ${err.message || 'falha desconhecida'}`);
       }
     }
