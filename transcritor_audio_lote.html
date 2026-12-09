@@ -40,7 +40,13 @@
     background:var(--panel); border:1px solid var(--line); border-radius:12px;
     padding:16px; margin-bottom:16px;
   }
-  .grid-opts { display:grid; gap:14px; grid-template-columns:repeat(auto-fit, minmax(190px, 1fr)); align-items:end; }
+  .grid-opts { display:grid; gap:14px; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); align-items:end; }
+  #engine-status { display:none; font-size:.78rem; margin:-10px 0 14px; padding:6px 12px; border-radius:999px; width:max-content; max-width:100%; border:1px solid var(--line); color:var(--mut); }
+  #engine-status.gpu, #engine-status.cpu, #engine-status.load { display:block; }
+  #engine-status.gpu { color:var(--acc); border-color:rgba(53,196,162,.4); background:rgba(53,196,162,.08); }
+  #engine-status.cpu { color:var(--warn); border-color:rgba(224,179,80,.4); background:rgba(224,179,80,.08); }
+  #engine-status::before { content:'●  '; }
+  .drop-icon { font-size:2rem; margin-bottom:8px; }
   .field { display:flex; flex-direction:column; gap:6px; }
   .field.wide { grid-column:1 / -1; }
   .field label { font-size:.72rem; text-transform:uppercase; letter-spacing:.08em; color:var(--mut); }
@@ -117,8 +123,8 @@
   .bar { background:#0b0e12; border-radius:6px; height:8px; overflow:hidden; }
   .bar div { background:var(--acc); height:100%; width:0%; transition:width .3s; }
 
-  .actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:16px; }
-  .actions .spacer { flex:1; }
+  .actions { display:flex; flex-wrap:wrap; gap:10px; justify-content:space-between; align-items:center; margin-bottom:16px; }
+  .actions .group { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
   .actions select { width:auto; min-width:190px; padding:8px 10px; font-size:.82rem; }
 
   /* Lista de arquivos */
@@ -179,7 +185,7 @@
     .stats { grid-template-columns:repeat(2, 1fr); }
     .item-head { flex-wrap:wrap; }
     .status { order:3; }
-    .actions .spacer { display:none; }
+    .actions .group { width:100%; }
   }
 </style>
 </head>
@@ -197,23 +203,23 @@
       Falta a chave da API Gemini. Cole a sua no campo abaixo e clique em <b>Salvar</b> para iniciar a transcrição.
     </div>
 
-    <div class="hint" id="engine-status" style="margin:-8px 0 12px;"></div>
+    <div id="engine-status"></div>
 
     <div class="panel">
       <div class="grid-opts">
         <div class="field">
           <label for="engine-select">Motor de transcrição</label>
           <select id="engine-select">
-            <option value="local">Whisper no navegador (grátis, sem chave)</option>
-            <option value="gemini">Gemini (API do Google, com chave)</option>
+            <option value="local">Whisper — grátis</option>
+            <option value="gemini">Gemini — com chave</option>
           </select>
         </div>
         <div class="field" id="model-field">
           <label for="model-select">Modelo Whisper</label>
           <select id="model-select">
-            <option value="onnx-community/whisper-tiny">Tiny — mais rápido, menos preciso</option>
-            <option value="onnx-community/whisper-base" selected>Base — equilibrado (recomendado)</option>
-            <option value="onnx-community/whisper-small">Small — mais preciso, mais lento</option>
+            <option value="onnx-community/whisper-tiny">Tiny (rápido)</option>
+            <option value="onnx-community/whisper-base" selected>Base (recomendado)</option>
+            <option value="onnx-community/whisper-small">Small (mais preciso)</option>
           </select>
         </div>
         <div class="field wide" id="key-field">
@@ -228,7 +234,7 @@
         <div class="field">
           <label for="lang-select">Idioma principal</label>
           <select id="lang-select">
-            <option value="Detectar automaticamente (preferência Português)">Auto-detectar (padrão PT-BR)</option>
+            <option value="Detectar automaticamente (preferência Português)">Auto-detectar</option>
             <option value="Português do Brasil">Português (Brasil)</option>
             <option value="Inglês">Inglês</option>
             <option value="Espanhol">Espanhol</option>
@@ -239,13 +245,13 @@
         <div class="field">
           <label for="format-style-select">Estilo da transcrição</label>
           <select id="format-style-select">
-            <option value="verbatim">Transcrição completa e limpa</option>
-            <option value="speakers">Identificar locutores (Locutor 1, 2...)</option>
-            <option value="timestamps">Com marcações de tempo [MM:SS]</option>
-            <option value="summary">Resumo executivo + tópicos</option>
+            <option value="verbatim">Texto completo</option>
+            <option value="speakers">Locutores (só Gemini)</option>
+            <option value="timestamps">Com tempo [MM:SS]</option>
+            <option value="summary">Resumo (só Gemini)</option>
           </select>
         </div>
-        <div class="field">
+        <div class="field" id="concurrency-field">
           <label for="concurrency-select">Arquivos simultâneos</label>
           <select id="concurrency-select">
             <option value="1">1 (sequencial)</option>
@@ -258,6 +264,7 @@
     </div>
 
     <div class="drop" id="drop">
+      <div class="drop-icon">🎙️</div>
       <strong>Arraste os áudios aqui</strong>
       <p>ou clique em <b>Selecionar arquivos</b> — a transcrição começa automaticamente</p>
       <input type="file" id="file-input" multiple accept="audio/*,video/mp4,video/webm,video/ogg,.mp3,.wav,.ogg,.m4a,.aac,.flac,.wma,.opus,.amr,.aiff,.webm" hidden>
@@ -281,10 +288,13 @@
       </div>
 
       <div class="actions">
+        <div class="group">
         <button class="btn" id="btn-select-all-toggle" type="button">Selecionar todos</button>
         <button class="btn warn" id="btn-pause" type="button" disabled>Pausar lote</button>
         <button class="btn primary" id="btn-retry" type="button" hidden>Reprocessar (<span id="error-count">0</span>)</button>
-        <div class="spacer"></div>
+        <button class="btn danger" id="btn-clear" type="button">🗑 Limpar</button>
+        </div>
+        <div class="group">
         <select id="csv-delimiter" title="Separador de colunas do CSV">
           <option value=";">CSV: ponto e vírgula ( ; )</option>
           <option value=",">CSV: vírgula ( , )</option>
@@ -292,7 +302,7 @@
         <button class="btn csv" id="btn-csv" type="button" disabled>Baixar CSV</button>
         <button class="btn ghost" id="btn-xlsx" type="button" disabled>Excel</button>
         <button class="btn ghost" id="btn-docx" type="button" disabled>Word</button>
-        <button class="btn danger" id="btn-clear" type="button">Limpar</button>
+        </div>
       </div>
     </section>
 
@@ -360,7 +370,7 @@
     // O Whisper local usa o processador: um arquivo por vez
     if (local) state.concurrency = 1;
     else state.concurrency = parseInt($('concurrency-select').value, 10);
-    $('concurrency-select').disabled = local;
+    $('concurrency-field').style.display = local ? 'none' : '';
     updateKeyNotice();
   }
 
@@ -611,7 +621,11 @@
     }
   });
 
-  function setEngineStatus(text) { $('engine-status').textContent = text || ''; }
+  function setEngineStatus(text) {
+    const el = $('engine-status');
+    el.textContent = text || '';
+    el.className = text ? (/placa de vídeo/.test(text) ? 'gpu' : /processador/.test(text) ? 'cpu' : 'load') : '';
+  }
 
   function ensureWorker() {
     if (worker) return worker;
