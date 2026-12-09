@@ -219,9 +219,9 @@
         <div class="field" id="model-field">
           <label for="model-select">Modelo Whisper</label>
           <select id="model-select">
-            <option value="onnx-community/whisper-tiny">Tiny (rápido)</option>
-            <option value="onnx-community/whisper-base" selected>Base (recomendado)</option>
-            <option value="onnx-community/whisper-small">Small (mais preciso)</option>
+            <option value="onnx-community/whisper-tiny">Tiny (mais rápido, erra bastante)</option>
+            <option value="onnx-community/whisper-base">Base (rápido, erra algumas palavras)</option>
+            <option value="onnx-community/whisper-small" selected>Small (recomendado: preciso, ~1x o tempo do áudio)</option>
             <option value="onnx-community/whisper-large-v3-turbo">Large Turbo (o mais preciso, ~1 GB, precisa de placa de vídeo)</option>
           </select>
         </div>
@@ -431,8 +431,8 @@
     $('engine-select').value = localStorage.getItem('transcritor_engine') || 'auto';
     if (!$('engine-select').value) $('engine-select').value = 'auto';
     const savedModel = localStorage.getItem('transcritor_model') || '';
-    $('model-select').value = savedModel.startsWith('onnx-community/') ? savedModel : 'onnx-community/whisper-base';
-    if (!$('model-select').value) $('model-select').value = 'onnx-community/whisper-base';
+    $('model-select').value = savedModel.startsWith('onnx-community/') && savedModel !== 'onnx-community/whisper-tiny' ? savedModel : 'onnx-community/whisper-small';
+    if (!$('model-select').value) $('model-select').value = 'onnx-community/whisper-small';
     $('engine-select').addEventListener('change', () => {
       localStorage.setItem('transcritor_engine', $('engine-select').value);
       applyEngineUI();
@@ -835,6 +835,15 @@
     return text.trim();
   }
 
+  // Testa uma vez (4 s) se o Worker responde; se não, o automático nem tenta usá-lo
+  let proxyProbe = null;
+  function proxyAlive() {
+    if (!proxyProbe) {
+      proxyProbe = fetch(PROXY_URL + '/', { mode: 'no-cors', cache: 'no-store', signal: AbortSignal.timeout(4000) })
+        .then(() => true, () => false);
+    }
+    return proxyProbe;
+  }
   const engineBlockedUntil = { groq: 0, gemini: 0 };
   const ENGINE_NAMES = { local: 'Whisper (navegador)', groq: 'Groq', gemini: 'Gemini' };
   const ENGINE_FN = { local: transcribeLocal, groq: transcribeGroq, gemini: transcribeGemini };
@@ -862,6 +871,8 @@
     for (const eng of order) {
       // Disjuntor: motor remoto que já falhou nesta sessão é pulado (não perde tempo de novo)
       if (isAuto() && eng !== 'local' && engineBlockedUntil[eng] > Date.now()) continue;
+      const ownKey = eng === 'groq' ? state.groqKey : state.apiKey;
+      if (isAuto() && eng !== 'local' && !ownKey && !(await proxyAlive())) { failures.push(`${ENGINE_NAMES[eng]}: servidor intermediário fora do ar`); continue; }
       try {
         const text = await ENGINE_FN[eng](item);
         if (!text) throw new Error('Nenhuma fala foi detectada neste áudio.');
