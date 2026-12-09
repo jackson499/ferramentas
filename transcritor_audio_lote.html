@@ -332,6 +332,7 @@
 <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/docx@8.2.2/build/index.umd.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
+<script src="chaves.js"></script>
 <script>
   // Configurações
   const MODEL = 'gemini-3.5-flash-lite';
@@ -341,12 +342,23 @@
   // Com ele preenchido, ninguém precisa digitar chave no site.
   const PROXY_URL = 'https://transcritor-groq.devillwars499.workers.dev';
 
+  // Chaves embutidas (arquivo chaves.js), guardadas ofuscadas: dificulta a leitura casual,
+  // mas NÃO é segurança de verdade — quem abrir o código-fonte consegue recuperá-las.
+  function embeddedKey(n) {
+    try {
+      const v = (window.__CH || {})[n];
+      if (!v) return '';
+      const b = atob(v.split('').reverse().join('')), k = 'fj#2026';
+      return [...b].map((c, j) => String.fromCharCode(c.charCodeAt(0) ^ k.charCodeAt(j % k.length))).join('');
+    } catch (e) { return ''; }
+  }
+
   const state = {
     files: [],          // { id, file, name, size, type, duration, status, selected, language, styleLabel, transcript, errorMsg, objectUrl }
     activeWorkers: 0,
     isPaused: false,
-    apiKey: localStorage.getItem('gemini_custom_api_key') || '',
-    groqKey: localStorage.getItem('groq_api_key') || '',
+    apiKey: localStorage.getItem('gemini_custom_api_key') || embeddedKey('m'),
+    groqKey: localStorage.getItem('groq_api_key') || embeddedKey('g'),
     concurrency: parseInt(localStorage.getItem('gemini_concurrency') || '3', 10)
   };
 
@@ -397,7 +409,7 @@
     if (PROXY_URL && engine() === 'gemini') info.sub = 'Transcreve com o Gemini, já configurado (sem chave) — também identifica locutores e faz resumo. <b>Atenção:</b> o áudio é enviado para a API do Google.';
     $('key-field').style.display = usesKeyField ? '' : 'none';
     $('auto-keys').style.display = isAuto() ? '' : 'none';
-    $('auto-groq-key').value = state.groqKey; $('auto-gemini-key').value = state.apiKey;
+    $('auto-groq-key').value = localStorage.getItem('groq_api_key') || ''; $('auto-gemini-key').value = localStorage.getItem('gemini_custom_api_key') || '';
     $('model-field').style.display = (local || isAuto()) ? '' : 'none';
     $('sub-text').innerHTML = info.sub;
     if (usesKeyField) {
@@ -1225,10 +1237,11 @@
 
   // Configurações
   function saveAutoKeys() {
-    state.groqKey = $('auto-groq-key').value.trim();
-    state.apiKey = $('auto-gemini-key').value.trim();
-    localStorage.setItem('groq_api_key', state.groqKey);
-    localStorage.setItem('gemini_custom_api_key', state.apiKey);
+    const g = $('auto-groq-key').value.trim(), m = $('auto-gemini-key').value.trim();
+    localStorage.setItem('groq_api_key', g);
+    localStorage.setItem('gemini_custom_api_key', m);
+    state.groqKey = g || embeddedKey('g');
+    state.apiKey = m || embeddedKey('m');
     engineBlockedUntil.groq = 0; engineBlockedUntil.gemini = 0;
     showToast('Chaves salvas neste navegador.', 'success');
   }
