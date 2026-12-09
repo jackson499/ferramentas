@@ -234,8 +234,7 @@
         <div class="field">
           <label for="lang-select">Idioma principal</label>
           <select id="lang-select">
-            <option value="Detectar automaticamente (preferência Português)">Auto-detectar</option>
-            <option value="Português do Brasil">Português (Brasil)</option>
+            <option value="Português do Brasil" selected>Português (Brasil)</option>
             <option value="Inglês">Inglês</option>
             <option value="Espanhol">Espanhol</option>
             <option value="Francês">Francês</option>
@@ -681,7 +680,7 @@
       ? 'Whisper usando a placa de vídeo (WebGPU) — rápido.'
       : 'Whisper usando o processador — mais lento. Para áudios longos prefira o modelo Tiny/Base.');
     const withTime = $('format-style-select').value === 'timestamps';
-    const lang = WHISPER_LANG[$('lang-select').value] || null;
+    const lang = WHISPER_LANG[$('lang-select').value] || 'portuguese';
     const res = await callWorker({ type: 'run', audio, language: lang }, [audio.buffer]);
     if (withTime && res.chunks.length) {
       return res.chunks.map(c => `[${formatDuration((c.timestamp && c.timestamp[0]) || 0)}] ${c.text.trim()}`).join('\n');
