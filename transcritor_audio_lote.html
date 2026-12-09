@@ -210,6 +210,7 @@
         <div class="field">
           <label for="engine-select">Motor de transcrição</label>
           <select id="engine-select">
+            <option value="auto">Automático — Groq → Gemini → navegador</option>
             <option value="local">Whisper no navegador — grátis</option>
             <option value="groq">Groq (Whisper Turbo) — mais rápido</option>
             <option value="gemini">Gemini — com chave</option>
@@ -327,6 +328,9 @@
   const MODEL = 'gemini-3.5-flash-lite';
   const API_URL = 'https://generativelanguage.googleapis.com/v1beta/models/' + MODEL + ':generateContent';
   const MAX_INLINE_BYTES = 20 * 1024 * 1024; // limite de envio direto da API
+  // Intermediário (Cloudflare Worker) que guarda as chaves da Groq e do Gemini.
+  // Com ele preenchido, ninguém precisa digitar chave no site.
+  const PROXY_URL = 'https://transcritor-groq.devillwars499.workers.dev';
 
   const state = {
     files: [],          // { id, file, name, size, type, duration, status, selected, language, styleLabel, transcript, errorMsg, objectUrl }
@@ -352,9 +356,13 @@
   const isLocal = () => engine() === 'local';
   const isGroq = () => engine() === 'groq';
   const currentKey = () => (isGroq() ? state.groqKey : state.apiKey);
-  function hasKey() { return (isGroq() && GROQ_PROXY_URL) || currentKey().length > 0; }
+  const isAuto = () => engine() === 'auto';
+  function hasKey() { return isAuto() || (PROXY_URL && engine() !== 'local') || currentKey().length > 0; }
 
   const ENGINE_INFO = {
+    auto: {
+      sub: '<b>Modo automático:</b> usa a <b>Groq</b> (mais rápida); se a cota grátis acabar ou der erro, passa para o <b>Gemini</b> e, por último, para o <b>Whisper no seu navegador</b>, que não tem limite. Nos dois primeiros o áudio é enviado aos servidores da Groq/Google.'
+    },
     local: {
       sub: 'Transcreve vários áudios <b>direto no seu navegador</b> com o Whisper — grátis, sem chave e <b>sem enviar o áudio para nenhum servidor</b>. Na primeira vez baixa o modelo escolhido (fica guardado no navegador).'
     },
@@ -374,17 +382,14 @@
 
   function applyEngineUI() {
     const local = isLocal();
+    const usesKeyField = !local && !isAuto() && !PROXY_URL;
     const info = { ...ENGINE_INFO[engine()] };
-    if (isGroq() && GROQ_PROXY_URL) {
-      info.label = 'Senha da equipe (se houver)';
-      info.placeholder = 'deixe vazio se não houver senha';
-      info.hint = 'A chave da Groq já está configurada no servidor do escritório — é só escolher o motor e usar.';
-      info.sub = 'Transcreve com o <b>Whisper Large v3 Turbo na Groq</b> — o modo mais rápido e preciso, já configurado. <b>Atenção:</b> o áudio é enviado para os servidores da Groq.';
-    }
-    $('key-field').style.display = local ? 'none' : '';
-    $('model-field').style.display = local ? '' : 'none';
+    if (PROXY_URL && isGroq()) info.sub = 'Transcreve com o <b>Whisper Large v3 Turbo na Groq</b> — o modo mais rápido, já configurado (sem chave). <b>Atenção:</b> o áudio é enviado para os servidores da Groq.';
+    if (PROXY_URL && engine() === 'gemini') info.sub = 'Transcreve com o Gemini, já configurado (sem chave) — também identifica locutores e faz resumo. <b>Atenção:</b> o áudio é enviado para a API do Google.';
+    $('key-field').style.display = usesKeyField ? '' : 'none';
+    $('model-field').style.display = (local || isAuto()) ? '' : 'none';
     $('sub-text').innerHTML = info.sub;
-    if (!local) {
+    if (usesKeyField) {
       $('api-key-label').textContent = info.label;
       $('api-key').placeholder = info.placeholder;
       $('api-key-hint').innerHTML = info.hint;
@@ -401,7 +406,7 @@
       $('format-style-select').value = 'verbatim';
     }
     // O Whisper local usa o processador: um arquivo por vez
-    if (local) state.concurrency = 1;
+    if (local) state.concurrency = 1;  // no automático o Whisper local é serializado pela trava abaixo
     else state.concurrency = parseInt($('concurrency-select').value, 10);
     $('concurrency-field').style.display = local ? 'none' : '';
     updateKeyNotice();
@@ -412,7 +417,8 @@
   }
 
   function setupControls() {
-    $('engine-select').value = localStorage.getItem('transcritor_engine') || 'local';
+    $('engine-select').value = localStorage.getItem('transcritor_engine') || 'auto';
+    if (!$('engine-select').value) $('engine-select').value = 'auto';
     const savedModel = localStorage.getItem('transcritor_model') || '';
     $('model-select').value = savedModel.startsWith('onnx-community/') ? savedModel : 'onnx-community/whisper-base';
     if (!$('model-select').value) $('model-select').value = 'onnx-community/whisper-base';
@@ -705,7 +711,14 @@
     } finally { ctx.close(); }
   }
 
-  async function transcribeLocal(item) {
+  let localLock = Promise.resolve();
+  function transcribeLocal(item) {
+    const run = localLock.then(() => transcribeLocalNow(item));
+    localLock = run.catch(() => {});
+    return run;
+  }
+
+  async function transcribeLocalNow(item) {
     const audio = await decodeTo16kMono(item.file);
     setEngineStatus('Carregando o modelo Whisper...');
     const ready = await callWorker({ type: 'load', model: $('model-select').value, useGpu: !!navigator.gpu });
@@ -727,7 +740,7 @@
   const GROQ_MAX_BYTES = 25 * 1024 * 1024;
   // Endereço do intermediário (Cloudflare Worker) que guarda a chave da Groq.
   // Preenchido: ninguém precisa de chave; o campo vira "Senha da equipe" (opcional).
-  const GROQ_PROXY_URL = '';
+  const GROQ_PROXY_URL = PROXY_URL ? PROXY_URL + '/groq' : '';
 
   async function transcribeGroq(item) {
     if (item.file.size > GROQ_MAX_BYTES) {
@@ -743,11 +756,13 @@
     for (let attempt = 0; attempt < 4; attempt++) {
       const resp = await fetch(GROQ_PROXY_URL || 'https://api.groq.com/openai/v1/audio/transcriptions', {
         method: 'POST',
-        headers: GROQ_PROXY_URL
-          ? (state.groqKey ? { 'X-Team-Password': state.groqKey } : {})
-          : { 'Authorization': 'Bearer ' + state.groqKey },
+        headers: GROQ_PROXY_URL ? {} : { 'Authorization': 'Bearer ' + state.groqKey },
         body: form
       });
+      if (resp.status === 429 && isAuto()) {
+        // No automático não espera: passa direto para o próximo motor
+        throw new Error('cota grátis da Groq atingida no momento');
+      }
       if (resp.status === 429) {
         // Limite por minuto: espera o tempo indicado e tenta de novo
         const wait = Math.min(parseFloat(resp.headers.get('retry-after')) || 15, 60);
@@ -769,69 +784,74 @@
     throw new Error('Limite gratuito da Groq atingido. Tente de novo em alguns minutos.');
   }
 
-  // Transcreve um item (Whisper local, Groq ou Gemini)
+  // ---- Gemini ----
+  async function transcribeGemini(item) {
+    if (item.file.size > MAX_INLINE_BYTES) {
+      throw new Error(`Arquivo com ${item.size}. O Gemini aceita até 20 MB por arquivo — divida o áudio em partes menores.`);
+    }
+    const base64Data = await fileToBase64(item.file);
+    const payload = {
+      contents: [{
+        parts: [
+          { text: buildPrompt($('format-style-select').value, $('lang-select').value) },
+          { inlineData: { mimeType: item.type, data: base64Data } }
+        ]
+      }]
+    };
+    const response = await fetch(PROXY_URL ? PROXY_URL + '/gemini' : API_URL, {
+      method: 'POST',
+      headers: PROXY_URL
+        ? { 'Content-Type': 'application/json' }
+        : { 'Content-Type': 'application/json', 'x-goog-api-key': state.apiKey },
+      body: JSON.stringify(payload)
+    });
+    if (!response.ok) {
+      const errData = await response.json().catch(() => ({}));
+      throw new Error(errData.error?.message || `Erro HTTP ${response.status} no Gemini.`);
+    }
+    const data = await response.json();
+    const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!text) throw new Error('O Gemini não retornou texto para este áudio.');
+    return text.trim();
+  }
+
+  const ENGINE_NAMES = { local: 'Whisper (navegador)', groq: 'Groq', gemini: 'Gemini' };
+  const ENGINE_FN = { local: transcribeLocal, groq: transcribeGroq, gemini: transcribeGemini };
+
+  // Ordem do modo automático: o mais rápido primeiro; se a cota acabar ou der erro, passa para o próximo.
+  // O Whisper no navegador fica por último porque não tem limite.
+  function engineOrder() {
+    if (engine() !== 'auto') return [engine()];
+    return PROXY_URL ? ['groq', 'gemini', 'local'] : ['local'];
+  }
+
+  // Transcreve um item com o motor escolhido (ou em cascata no modo automático)
   async function transcribeAudioItem(item) {
-    try {
-      if (isLocal() || isGroq()) {
-        const langSelectEl = $('lang-select');
-        const styleSelectEl = $('format-style-select');
-        item.language = langSelectEl.options[langSelectEl.selectedIndex].text;
-        item.styleLabel = styleSelectEl.options[styleSelectEl.selectedIndex].text;
-        const text = isGroq() ? await transcribeGroq(item) : await transcribeLocal(item);
+    const langSelectEl = $('lang-select');
+    const styleSelectEl = $('format-style-select');
+    item.language = langSelectEl.options[langSelectEl.selectedIndex].text;
+    item.styleLabel = styleSelectEl.options[styleSelectEl.selectedIndex].text;
+
+    const order = engineOrder();
+    const failures = [];
+    for (const eng of order) {
+      try {
+        const text = await ENGINE_FN[eng](item);
         if (!text) throw new Error('Nenhuma fala foi detectada neste áudio.');
         item.transcript = text;
+        item.engineUsed = ENGINE_NAMES[eng];
         item.status = 'completed';
         item.errorMsg = '';
-        renderSingleCard(item);
-        updateGlobalControls();
-        return;
+        break;
+      } catch (err) {
+        console.error(`Erro no motor ${eng}:`, err);
+        failures.push(`${ENGINE_NAMES[eng]}: ${err.message || 'falha desconhecida'}`);
       }
-      if (item.file.size > MAX_INLINE_BYTES) {
-        throw new Error(`Arquivo com ${item.size}. O envio direto aceita até 20 MB — divida o áudio em partes menores.`);
-      }
-
-      const base64Data = await fileToBase64(item.file);
-      const langSelectEl = $('lang-select');
-      const styleSelectEl = $('format-style-select');
-      item.language = langSelectEl.options[langSelectEl.selectedIndex].text;
-      item.styleLabel = styleSelectEl.options[styleSelectEl.selectedIndex].text;
-
-      const payload = {
-        contents: [{
-          parts: [
-            { text: buildPrompt(styleSelectEl.value, langSelectEl.value) },
-            { inlineData: { mimeType: item.type, data: base64Data } }
-          ]
-        }]
-      };
-
-      const response = await fetch(API_URL, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': state.apiKey
-        },
-        body: JSON.stringify(payload)
-      });
-
-      if (!response.ok) {
-        const errData = await response.json().catch(() => ({}));
-        throw new Error(errData.error?.message || `Erro HTTP ${response.status} ao comunicar com a API.`);
-      }
-
-      const data = await response.json();
-      const text = data.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (!text) throw new Error('A API não retornou texto transcrito para este áudio.');
-
-      item.transcript = text.trim();
-      item.status = 'completed';
-      item.errorMsg = '';
-    } catch (err) {
-      console.error('Erro na transcrição:', err);
-      item.status = 'error';
-      item.errorMsg = err.message || 'Falha desconhecida ao processar o áudio.';
     }
-
+    if (item.status !== 'completed') {
+      item.status = 'error';
+      item.errorMsg = failures.join(' | ');
+    }
     renderSingleCard(item);
     updateGlobalControls();
   }
@@ -911,7 +931,7 @@
 
   function metaText(item) {
     const type = item.type.split('/')[1]?.toUpperCase() || 'AUDIO';
-    return `${item.size} • ${item.duration} • ${type}`;
+    return `${item.size} • ${item.duration} • ${type}${item.engineUsed ? ' • via ' + item.engineUsed : ''}`;
   }
 
   function createCardElement(item) {
